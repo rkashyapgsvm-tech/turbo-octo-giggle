@@ -43,3 +43,7 @@ print(events[events.event == "fakeout"])   # breakouts that were skipped
 Backtests here assume fills at candle opens/levels, with a flat cost of 0.03 %
 per side. They aren't a guarantee of live results. Validate on out-of-sample
 data before risking capital.
+
+## Other strategies
+
+- [Gap-Down Hold](GAPDOWN.md): on a gap-down open, short and hold till 15:15 (`gapdown/`, `scripts/backtest_gapdown.py`). Separate from the ORB.
