@@ -33,7 +33,9 @@ bar that confirms it. That delay is deliberate: a backtest that "sees" the
 low the moment it prints is looking ahead and will look far better than any
 live result.
 
-## 2. What counts as a valid ABCD (all must pass)
+## 2. What counts as a valid ABCD
+
+These rules always apply:
 
 | Rule | Default | Why |
 |---|---|---|
@@ -41,9 +43,20 @@ live result.
 | Pullback depth | BC / AB between **38.2 %** and **78.6 %** | Shallower: no real pullback to buy. Deeper (or through A): the trend has broken |
 | Pullback duration | BC bars ≤ **2 ×** AB bars | A pullback that drags on is turning into a range |
 | Not already past B | Confirming close still below B (long) | Most of the CD leg would already be gone |
+| Time | Signal bar closes between **09:45** and **13:30** | The opening bars are noisy; later setups rarely have time to reach D |
+
+Optional filters, **off by default** (`use_vwap`, `use_volume`, `min_rr`; turn
+all three on with `filtered_config()`):
+
+| Filter | When on | Idea |
+|---|---|---|
 | VWAP | Long only above session VWAP, short only below | Continuation should be with the day's flow |
 | Volume | Avg pullback volume ≤ avg impulse volume | Heavy selling into the pullback means distribution, not a pause (skipped for indices with no volume) |
-| Time | Signal bar closes between **09:45** and **14:30** | The opening bars are noisy; late setups don't have time to reach D |
+| Reward/risk | Skip if reward to D < **1.5×** risk to the stop | Don't take setups where the entry already ate most of the move |
+
+They are off because in the Aug–Nov 2026 backtest below they removed more
+winners than losers. The reward/risk check, when on, uses the actual entry
+price, so it is applied after any gap.
 
 ## 3. Entry
 
@@ -55,9 +68,6 @@ Two modes (`entry_mode`):
   open. Fewer false starts, but a worse price and a smaller distance left to D.
   The setup is cancelled if price closes back through C first.
 
-A trade is skipped if the reward to D is less than **1.5×** the risk to the
-stop (`min_rr`). That check uses the actual entry price, so it is
-applied after any gap.
 
 ## 4. Trade management
 
@@ -80,8 +90,8 @@ python scripts/backtest_abcd.py data/RELIANCE_5m.csv --compare
 python scripts/backtest_abcd.py data/NIFTY_5m.json --entry b_break --cd-ratio 1.272
 ```
 
-`--compare` reruns the same pattern without the VWAP, volume and
-reward/risk filters, so you can see what the filters add or cost. The
+`--compare` reruns the same pattern with the VWAP, volume and
+reward/risk filters on, so you can see what the filters add or cost. The
 report also counts how many setups each filter rejected.
 
 ```python
@@ -91,7 +101,30 @@ print(summarize(trades, days))
 print(trades[["entry_time", "a", "b", "c", "retrace", "entry", "stop", "target", "reason", "r_multiple"]])
 ```
 
-## 6. The trade-off
+## 6. Why these defaults (and why to distrust them)
+
+Backtest on Groww 5-minute data, 31 Aug – 27 Nov 2026 (60 sessions), 0.03 %
+cost per side:
+
+| Version | 6 stocks* | NIFTY 50 index |
+|---|---|---|
+| 14:30 cutoff, filters on (original defaults) | 147 trades, −5.0R, PF 0.94 | 28 trades, −11.9R |
+| 13:30 cutoff, filters on | 116 trades, +15.3R, PF 1.26 | 20 trades, −6.2R |
+| **13:30 cutoff, filters off (current defaults)** | **265 trades, +40.5R, PF 1.34** | 35 trades, −9.7R |
+
+\*Reliance, HDFC Bank, ICICI Bank, Infosys, TCS, SBI.
+
+On the stocks, the current defaults were positive in both halves of the
+period (+15.7R, +24.9R) and on five of six stocks (Reliance flat). But:
+
+- The cutoff and the filter switch were **chosen after looking at these
+  results**, on the same 60 sessions. Treat them as hypotheses until they
+  hold up on sessions they were not chosen on.
+- Prices mostly rose over the period: longs made +32.5R, shorts +8.0R.
+- Costs were 47R of the 88R gross profit. Worse fills erase most of the edge.
+- It lost on the NIFTY index in every version tried.
+
+## 7. The trade-off
 
 The zigzag threshold sets the scale of the pattern. A smaller
 `pivot_atr_mult` finds more, smaller ABCDs and enters sooner after C, but

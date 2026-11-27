@@ -15,13 +15,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from abcd import ABCDConfig, backtest, load_csv, summarize, unfiltered_config  # noqa: E402
+from abcd import ABCDConfig, backtest, filtered_config, load_csv, summarize  # noqa: E402
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("csv", nargs="+")
-    ap.add_argument("--compare", action="store_true", help="also run without the VWAP/volume/RR filters")
+    ap.add_argument("--compare", action="store_true", help="also run with the VWAP/volume/RR filters on")
     ap.add_argument("--entry", choices=["c_confirm", "b_break"], default=None)
     ap.add_argument("--cd-ratio", type=float, default=None, help="D = C + ratio * AB (default 1.0)")
     ap.add_argument("--min-rr", type=float, default=None)
@@ -46,8 +46,8 @@ def main() -> None:
             f = events[events["event"] == "filtered"]
             report["rejected_by_filter"] = f["why"].value_counts().to_dict() if not f.empty else {}
         if args.compare:
-            _, loose, _ = backtest(df, unfiltered_config(cfg))
-            report["abcd_unfiltered"] = summarize(loose)
+            _, strict, _ = backtest(df, filtered_config(cfg))
+            report["abcd_filtered"] = summarize(strict)
         print(json.dumps(report, indent=2, default=str))
         if args.trades_out and not trades.empty:
             trades.to_csv(args.trades_out, index=False)

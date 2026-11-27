@@ -12,7 +12,7 @@ class ABCDConfig:
     session_open: time = time(9, 15)
     bar_minutes: int = 5
     first_entry_time: time = time(9, 45)  # skip the noisy opening bars
-    last_entry_time: time = time(14, 30)  # signal bar must CLOSE by this time
+    last_entry_time: time = time(13, 30)  # signal bar must CLOSE by this time (later setups rarely reach D)
     exit_time: time = time(15, 15)  # flat by this time
 
     # --- swing (pivot) detection --------------------------------------------
@@ -27,15 +27,16 @@ class ABCDConfig:
     max_bc_time_ratio: float = 2.0  # pullback may last at most 2x the impulse
     cd_ab_ratio: float = 1.0  # D = C + ratio * AB (AB = CD)
 
-    # --- continuation filters ---------------------------------------------
-    use_vwap: bool = True  # long only above session VWAP, short only below
-    use_volume: bool = True  # pullback volume must be lighter than impulse volume
+    # --- optional continuation filters (off by default: they cost more than they
+    # saved in the 2026 Aug-Nov backtest; see ABCD.md) -----------------------
+    use_vwap: bool = False  # long only above session VWAP, short only below
+    use_volume: bool = False  # pullback volume must be lighter than impulse volume
     max_bc_volume_ratio: float = 1.0
 
     # --- entry / trade management -----------------------------------------
     entry_mode: str = "c_confirm"  # "c_confirm": open after C is confirmed; "b_break": close beyond B
     stop_buffer_atr: float = 0.25  # stop = C -/+ this many bar ATRs
-    min_rr: float = 1.5  # skip if (D - entry) / (entry - stop) is below this
+    min_rr: float = 0.0  # skip if (D - entry) / (entry - stop) is below this (0 = off)
     breakeven_r: float | None = 1.0
     max_trades_per_day: int = 2
 
@@ -44,7 +45,8 @@ class ABCDConfig:
     risk_per_trade: float = 0.01
 
 
-def unfiltered_config(base: ABCDConfig | None = None) -> ABCDConfig:
-    """Same pattern and exits, without the VWAP / volume / reward-risk filters."""
+def filtered_config(base: ABCDConfig | None = None) -> ABCDConfig:
+    """Same pattern and exits, with the VWAP, volume and 1.5x reward/risk filters on
+    (the original defaults), for comparison."""
     base = base or ABCDConfig()
-    return replace(base, use_vwap=False, use_volume=False, min_rr=0.0)
+    return replace(base, use_vwap=True, use_volume=True, min_rr=1.5)

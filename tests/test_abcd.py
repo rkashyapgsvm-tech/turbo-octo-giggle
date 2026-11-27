@@ -7,7 +7,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from abcd import LONG, SHORT, ABCDConfig, backtest, run_day, unfiltered_config  # noqa: E402
+from abcd import LONG, SHORT, ABCDConfig, backtest, filtered_config, run_day  # noqa: E402
 
 CFG = ABCDConfig()
 
@@ -84,13 +84,26 @@ def test_deep_pullback_below_a_is_not_a_continuation():
     assert any(e.get("why") == "deep_pullback" for e in r.events)
 
 
-def test_heavy_volume_pullback_is_filtered():
+def test_defaults_have_filters_off_and_cutoff_at_1330():
+    assert not CFG.use_vwap and not CFG.use_volume and CFG.min_rr == 0.0
+    assert CFG.last_entry_time.strftime("%H:%M") == "13:30"
+
+
+def test_heavy_volume_pullback_is_filtered_when_filters_on():
     vols = [500] * 6 + [1000] * 5 + [3000] * 4 + [1500] * 6
-    r = run_day(bullish_day(vols=vols), CFG)
+    r = run_day(bullish_day(vols=vols), filtered_config(CFG))
     assert r.trades == []
     assert any(e.get("why") == "heavy_pullback" for e in r.events)
-    # same day without the filters does trade
-    assert len(run_day(bullish_day(vols=vols), unfiltered_config(CFG)).trades) == 1
+    # the default (filters off) trades the same day
+    assert len(run_day(bullish_day(vols=vols), CFG).trades) == 1
+
+
+def test_setup_after_cutoff_is_not_traded():
+    late = make_day(path_bars(QUIET + UP + PULL + RESUME + RUN, VOLS), date="2026-01-05")
+    late.index = late.index + pd.Timedelta(hours=3, minutes=30)  # C now confirms after 13:30
+    late = late[late.index.time <= pd.Timestamp("15:25").time()]
+    r = run_day(late, CFG)
+    assert r.trades == [] and any(e["event"] == "setup" for e in r.events)
 
 
 def test_failed_continuation_is_stopped_below_c():
@@ -127,9 +140,9 @@ def test_backtest_on_random_walk_runs_and_respects_session():
         price = closes[-1]
     df = pd.concat(frames)
     days, trades, events = backtest(df, CFG)
-    _, loose, _ = backtest(df, unfiltered_config(CFG))
+    _, strict, _ = backtest(df, filtered_config(CFG))
     assert len(days) == 40
-    assert len(trades) > 0 and len(loose) >= len(trades)
+    assert len(trades) > 0 and len(strict) <= len(trades)
     times = pd.to_datetime(trades["exit_time"]).dt.time
     assert (times <= pd.Timestamp("15:15").time()).all()
     assert (pd.to_datetime(trades["entry_time"]).dt.time >= pd.Timestamp("09:45").time()).all()
