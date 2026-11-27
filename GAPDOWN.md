@@ -8,13 +8,17 @@ Defaults assume NSE/BSE 5-minute candles, session 09:15–15:30 IST.
 
 | Item | Rule (default) | Parameter |
 |---|---|---|
-| Gap-down day | Day open at least **0.25 %** below the previous session's close | `min_gap_pct`, `max_gap_pct` |
-| Confirmation | Wait **15 minutes** (09:15–09:30). Skip the day if the gap has filled (09:25 candle closes at or above the previous close) | `confirm_minutes`, `require_red_confirm` |
-| Entry | Short at the **open of the 09:30 candle** (`confirm_minutes=0`: short at the 09:15 open) | |
-| Stop | High of the 09:15–09:30 window + 0.05 %. Alternatives: the previous close (gap filled), or no stop | `stop`, `stop_buffer_pct` |
+| Gap-down day | **Any** open below the previous session's close | `min_gap_pct` (0), `max_gap_pct` |
+| Entry | Short at the **09:15 open** | `confirm_minutes` (0) |
+| Stop | The gap fills: previous close + 0.05 %. Alternatives: a fixed % above entry (`pct`), or none | `stop`, `stop_buffer_pct`, `stop_pct` |
 | Target | None | |
 | Exit | **Hold till 15:15**: close of the 15:10 candle, unless stopped first | `exit_time` |
 | Costs | 0.03 % per side | `cost_pct_per_side` |
+
+Optional confirmation mode: `confirm_minutes=15` waits till 09:30, skips the
+day if the gap has already filled, and shorts at the 09:30 open. Only in
+this mode can the stop be the high of the waiting window (`stop="range_high"`);
+at the open that high isn't known yet, so it is refused.
 
 If a candle gaps through the stop, the fill is the candle's open (worse
 than the stop). Results are reported in % of entry (net of costs) and in R
@@ -22,7 +26,7 @@ than the stop). Results are reported in % of entry (net of costs) and in R
 
 ```bash
 python scripts/backtest_gapdown.py data/NIFTY50.csv data/SENSEX.csv --trades
-python scripts/backtest_gapdown.py data/NIFTY50.csv --confirm-minutes 0 --stop prev_close
+python scripts/backtest_gapdown.py data/NIFTY50.csv --stop pct --stop-pct 0.5
 ```
 
 Backtests aren't a guarantee of live results.

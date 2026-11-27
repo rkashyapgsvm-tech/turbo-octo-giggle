@@ -22,9 +22,10 @@ from orb import load_csv  # noqa: E402
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("csv", nargs="+")
-    ap.add_argument("--min-gap", type=float, help="minimum gap down, in %% (default 0.25)")
-    ap.add_argument("--confirm-minutes", type=int, help="minutes to wait before shorting (0 = at the open)")
-    ap.add_argument("--stop", choices=["range_high", "prev_close", "none"])
+    ap.add_argument("--min-gap", type=float, help="minimum gap down, in %% (default 0: any gap down)")
+    ap.add_argument("--confirm-minutes", type=int, help="minutes to wait before shorting (default 0: at the open)")
+    ap.add_argument("--stop", choices=["prev_close", "pct", "range_high", "none"])
+    ap.add_argument("--stop-pct", type=float, help="stop distance for --stop pct, in %%")
     ap.add_argument("--trades", action="store_true", help="print every trade")
     args = ap.parse_args()
 
@@ -35,6 +36,8 @@ def main() -> None:
         cfg = replace(cfg, confirm_minutes=args.confirm_minutes)
     if args.stop:
         cfg = replace(cfg, stop=args.stop)
+    if args.stop_pct is not None:
+        cfg = replace(cfg, stop_pct=args.stop_pct / 100)
 
     for path in args.csv:
         df = load_csv(path)

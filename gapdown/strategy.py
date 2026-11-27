@@ -20,19 +20,20 @@ class GapDownConfig:
     bar_minutes: int = 5
     exit_time: time = time(15, 15)  # flat by this time
 
-    min_gap_pct: float = 0.0025  # open at least 0.25 % below prior close
+    min_gap_pct: float = 0.0  # 0 = any open below the prior close
     max_gap_pct: float | None = None  # skip gaps bigger than this (None = no cap)
 
-    # Entry: wait `confirm_minutes` after the open, then short at the next
-    # bar's open, only if the gap is still open (price below prior close).
-    # 0 = short at the 09:15 open with no confirmation.
-    confirm_minutes: int = 15
+    # Entry: 0 = short at the 09:15 open (default). >0 = wait that many
+    # minutes, then short at the next bar's open if the gap is still open.
+    confirm_minutes: int = 0
     require_red_confirm: bool = False  # also need confirm-window close < day open
 
-    # Stop: "range_high" = high of the confirm window (day open bar if 0),
-    #       "prev_close" = the gap fills, "none" = time exit only.
-    stop: str = "range_high"
+    # Stop: "prev_close" = the gap fills (default), "pct" = stop_pct above
+    #       entry, "range_high" = high of the confirm window (needs
+    #       confirm_minutes > 0, since it is unknown at the open), "none".
+    stop: str = "prev_close"
     stop_buffer_pct: float = 0.0005
+    stop_pct: float = 0.005
 
     cost_pct_per_side: float = 0.0003
 
@@ -69,7 +70,7 @@ def run_day(day: pd.DataFrame, cfg: GapDownConfig, prev_close: float) -> DayResu
     day_open = float(day["open"].iloc[0])
     gap = day_open / prev_close - 1
     res = DayResult(d, "no_gap", gap_pct=gap)
-    if gap > -cfg.min_gap_pct:
+    if gap >= 0 or gap > -cfg.min_gap_pct:
         return res
     if cfg.max_gap_pct is not None and gap < -cfg.max_gap_pct:
         res.status = "skipped:gap_too_large"
@@ -78,7 +79,7 @@ def run_day(day: pd.DataFrame, cfg: GapDownConfig, prev_close: float) -> DayResu
     bar = timedelta(minutes=cfg.bar_minutes)
     start = datetime.combine(d, cfg.session_open) + timedelta(minutes=cfg.confirm_minutes)
     exit_at = datetime.combine(d, cfg.exit_time)
-    window = day[day.index < start] if cfg.confirm_minutes > 0 else day.iloc[:1]
+    window = day[day.index < start]
     after = day[day.index >= start]
     if after.empty or after.index[0] + bar > exit_at:
         res.status = "skipped:incomplete_session"
@@ -95,11 +96,17 @@ def run_day(day: pd.DataFrame, cfg: GapDownConfig, prev_close: float) -> DayResu
 
     entry = float(after["open"].iloc[0])
     if cfg.stop == "range_high":
+        if cfg.confirm_minutes <= 0:
+            raise ValueError("stop='range_high' needs confirm_minutes > 0 (it is unknown at the open)")
         stop = float(window["high"].max()) * (1 + cfg.stop_buffer_pct)
     elif cfg.stop == "prev_close":
         stop = prev_close * (1 + cfg.stop_buffer_pct)
-    else:
+    elif cfg.stop == "pct":
+        stop = entry * (1 + cfg.stop_pct)
+    elif cfg.stop == "none":
         stop = np.inf
+    else:
+        raise ValueError(f"unknown stop {cfg.stop!r}")
     if entry >= stop:
         res.status = "skipped:entry_above_stop"
         return res
