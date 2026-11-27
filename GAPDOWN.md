@@ -20,12 +20,14 @@ Defaults assume NSE/BSE 5-minute candles, session 09:15–15:30 IST.
 | Item | Rule (default) | Parameter |
 |---|---|---|
 | Day | Open **0–0.25 %** above the previous close | `gapup_short`, `gapup_max_pct` |
-| Entry | Short the **retest of the previous swing low**. The swing low is the most recent 5-min pivot low (low below the 2 candles each side) that is still intact, below the previous close, confirmed by already-closed candles. Once a candle breaks it, a sell limit sits at that level and fills when a later candle trades back up to it (at the candle's open if it opens above), by **11:00**. No retest → no trade. `gapup_entry="break"` sells the break instead | `gapup_entry`, `swing_low_bars`, `entry_deadline` |
-| Stop | **Previous day's close** + 0.05 % | `stop_buffer_pct` |
+| Entry | Short the **rejected retest of the previous swing low**. The swing low is the most recent 5-min pivot low (low below the 2 candles each side) that is still intact and below the previous close. After a candle breaks it, wait for the bounce: a later candle that trades back up to the level and **closes back below it**. Short the next candle's open, by **11:00**. No rejection → no trade. Also: `retest_limit` (sell limit at the level) and `break` (sell the break) | `gapup_entry`, `swing_low_bars`, `entry_deadline` |
+| Stop | **High of the bounce** (highest high from the candle after the break through the rejection candle) + 0.05 %. Alternative: previous day's close (`prev_close`) | `gapup_stop`, `stop_buffer_pct` |
 | Exit | Hold till 15:15 unless stopped | `exit_time` |
 
-The stop has to sit above the entry, so only swing lows below the previous
-close count: the gap has to fill before this setup can trigger.
+Only swing lows below the previous close count, so the gap has to fill
+before this setup can trigger. The bounce high is only known once the
+rejection candle closes, which is why the entry is the next candle's open
+rather than a limit at the level.
 
 Optional confirmation mode (with `entry="open"`): `confirm_minutes=15` waits till 09:30, skips the
 day if the gap has already filled, and shorts at the 09:30 open. Only in

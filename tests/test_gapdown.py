@@ -11,7 +11,7 @@ from gapdown import GapDownConfig, backtest, run_day  # noqa: E402
 
 CFG = GapDownConfig(entry="open")  # most tests exercise the 09:15-open entry
 RETRACE = GapDownConfig()
-GU_BREAK = replace(CFG, gapup_entry="break")
+GU_BREAK = replace(CFG, gapup_entry="break", gapup_stop="prev_close")
 
 
 def make_day(bars, date="2026-01-06", pad_to=75):
@@ -213,14 +213,33 @@ def test_one_minute_data_resolves_entry_bar_with_stop_touched_first():
     assert fine_r.trades[0].reason == "time"
 
 
-def test_small_gap_up_default_sells_the_retest_of_the_broken_swing_low():
-    retest = [(99.35, 99.55, 99.3, 99.4, 900)]  # back up to 99.5 after the break
+def test_small_gap_up_default_shorts_rejected_retest_with_stop_at_bounce_high():
+    retest = [(99.35, 99.55, 99.3, 99.4, 900)]  # back up to 99.5, closes below it
     drift = [(99.4 - 0.02 * k, 99.45 - 0.02 * k, 99.35 - 0.02 * k, 99.38 - 0.02 * k, 500) for k in range(60)]
     r = run_day(make_day(GAPUP_OPEN + retest + drift), CFG, prev_close=100.0, history=gapup_history())
     (t,) = r.trades
-    assert t.setup == "gap_up" and t.entry == 99.5
-    assert t.entry_time.strftime("%H:%M") == "09:30"  # bar after the 09:25 break
-    assert np.isclose(t.stop, 100.05) and t.reason == "time" and t.pct > 0
+    assert t.setup == "gap_up"
+    assert t.entry_time.strftime("%H:%M") == "09:35" and t.entry == 99.4  # next candle's open
+    assert np.isclose(t.stop, 99.55 * 1.0005)  # high of the bounce
+    assert t.reason == "time" and t.pct > 0
+
+
+def test_retest_that_closes_above_the_level_is_not_a_rejection_yet():
+    reclaim = [(99.35, 99.7, 99.3, 99.65, 900)]  # closes back above 99.5
+    reject = [(99.65, 99.8, 99.45, 99.48, 900)]  # touches, closes below -> entry next bar
+    tail = [(99.48, 99.5, 99.3, 99.35, 500)]
+    r = run_day(make_day(GAPUP_OPEN + reclaim + reject + tail), CFG, prev_close=100.0, history=gapup_history())
+    (t,) = r.trades
+    assert t.entry_time.strftime("%H:%M") == "09:40" and t.entry == 99.48
+    assert np.isclose(t.stop, 99.8 * 1.0005)
+
+
+def test_retest_limit_entry_with_prev_close_stop():
+    cfg = replace(CFG, gapup_entry="retest_limit", gapup_stop="prev_close")
+    retest = [(99.35, 99.55, 99.3, 99.4, 900)]
+    r = run_day(make_day(GAPUP_OPEN + retest), cfg, prev_close=100.0, history=gapup_history())
+    (t,) = r.trades
+    assert t.entry == 99.5 and t.entry_time.strftime("%H:%M") == "09:30" and np.isclose(t.stop, 100.05)
 
 
 def test_small_gap_up_no_retest_no_trade():

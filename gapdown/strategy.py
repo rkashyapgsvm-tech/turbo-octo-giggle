@@ -56,10 +56,15 @@ class GapDownConfig:
     # till exit_time.
     gapup_short: bool = True
     gapup_max_pct: float = 0.0025
-    # "retest": after the swing low breaks, sell when price comes back up to
-    #   it (limit at the level, on a later bar, by entry_deadline).
+    # "retest": after the swing low breaks, wait for a bounce back up to it
+    #   and a candle that touches it and closes back below; short the next
+    #   candle's open (by entry_deadline).
+    # "retest_limit": sell limit at the level as soon as price trades back up.
     # "break": sell the break itself.
     gapup_entry: str = "retest"
+    # "bounce_high": highest high of the bounce after the break (needs
+    #   gapup_entry="retest"); "prev_close": the previous day's close.
+    gapup_stop: str = "bounce_high"
     swing_low_bars: int = 2
 
     cost_pct_per_side: float = 0.0003
@@ -276,6 +281,10 @@ def _gap_up_day(day, cfg: GapDownConfig, prev_close, history, res: DayResult, fi
     exit_at = datetime.combine(d, cfg.exit_time)
     deadline = datetime.combine(d, cfg.entry_deadline)
     stop = prev_close * (1 + cfg.stop_buffer_pct)
+    if cfg.gapup_stop == "bounce_high" and cfg.gapup_entry != "retest":
+        raise ValueError("gapup_stop='bounce_high' needs gapup_entry='retest'")
+    if cfg.gapup_stop not in ("bounce_high", "prev_close"):
+        raise ValueError(f"unknown gapup_stop {cfg.gapup_stop!r}")
     n = cfg.swing_low_bars
     hist = day if history is None else pd.concat([history, day])
     t0 = len(hist) - len(day)  # index of today's first bar in hist
@@ -296,6 +305,25 @@ def _gap_up_day(day, cfg: GapDownConfig, prev_close, history, res: DayResult, fi
             entry = min(opens[k], lvl)
             fills = lambda m, e=entry: m["low"] <= e  # noqa: E731
         elif cfg.gapup_entry == "retest":
+            closes = hist["close"].to_numpy(dtype=float)
+            k2, bounce_hi = None, -np.inf
+            for j in range(k + 1, len(hist) - 1):
+                if idx[j] >= deadline or idx[j + 1] + bar > exit_at:
+                    break
+                bounce_hi = max(bounce_hi, highs[j])
+                if highs[j] >= lvl and closes[j] < lvl:  # touched and rejected
+                    k2 = j + 1
+                    break
+            if k2 is None or idx[k2] >= deadline:
+                res.status = "skipped:no_retest"
+                return res
+            k = k2
+            ts = idx[k]
+            entry = opens[k]
+            if cfg.gapup_stop == "bounce_high":
+                stop = bounce_hi * (1 + cfg.stop_buffer_pct)
+            fills = lambda m: True  # noqa: E731  (market entry at the open)
+        elif cfg.gapup_entry == "retest_limit":
             k2 = next((j for j in range(k + 1, len(hist))
                        if idx[j] < deadline and idx[j] + bar <= exit_at and highs[j] >= lvl), None)
             if k2 is None:
@@ -308,7 +336,7 @@ def _gap_up_day(day, cfg: GapDownConfig, prev_close, history, res: DayResult, fi
         else:
             raise ValueError(f"unknown gapup_entry {cfg.gapup_entry!r}")
         if entry >= stop:
-            if cfg.gapup_entry == "retest":
+            if cfg.gapup_entry in ("retest", "retest_limit"):
                 res.status = "skipped:retest_above_stop"
                 return res
             continue
