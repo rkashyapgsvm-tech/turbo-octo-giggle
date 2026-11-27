@@ -49,6 +49,7 @@ class ORBConfig:
     gap_down_hold: bool = True
     gap_down_min_pct: float = 0.0025  # 0.25 % below prior close
     gap_down_hold_longs: bool = False  # also hold longs on gap-down days
+    gap_down_skip_failure_exit: bool = True  # False: still exit on a close back inside the OR
 
     # --- costs / sizing ---------------------------------------------------
     cost_pct_per_side: float = 0.0003  # brokerage + taxes + slippage, per side
