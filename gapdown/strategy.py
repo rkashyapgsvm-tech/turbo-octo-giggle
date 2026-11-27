@@ -27,6 +27,16 @@ class GapDownConfig:
     # minutes, then short at the next bar's open if the gap is still open.
     confirm_minutes: int = 0
     require_red_confirm: bool = False  # also need confirm-window close < day open
+    # entry="open": short at the open of the first bar after the window.
+    # entry="break_low": after the window, short when price trades below the
+    #   window's low (sell-stop; fill at that level, or the bar open if it
+    #   gaps below), up to `entry_deadline`. Needs confirm_minutes > 0.
+    # entry="retrace": sell limit at day_open + retrace_frac x gap (a bounce
+    #   back toward the prior close), filled when a bar's high reaches it, up
+    #   to `entry_deadline`; no fill = no trade. Works with confirm_minutes=0.
+    entry: str = "retrace"
+    entry_deadline: time = time(12, 0)
+    retrace_frac: float = 0.5
 
     # Stop: "swing_high" = most recent swing high before entry that is above
     #       the entry price (default; see swing_bars / swing_lookback_days),
@@ -114,6 +124,11 @@ def run_day(day: pd.DataFrame, cfg: GapDownConfig, prev_close: float,
         res.status = "skipped:incomplete_session"
         return res
 
+    if cfg.entry not in ("open", "break_low", "retrace"):
+        raise ValueError(f"unknown entry {cfg.entry!r}")
+    if cfg.entry == "break_low" and cfg.confirm_minutes <= 0:
+        raise ValueError("entry='break_low' needs confirm_minutes > 0")
+
     if cfg.confirm_minutes > 0:
         last = float(window["close"].iloc[-1])
         if last >= prev_close:
@@ -123,10 +138,47 @@ def run_day(day: pd.DataFrame, cfg: GapDownConfig, prev_close: float,
             res.status = "skipped:no_follow_through"
             return res
 
-    entry = float(after["open"].iloc[0])
+    if cfg.entry == "retrace":
+        level = day_open + cfg.retrace_frac * (prev_close - day_open)
+        deadline = datetime.combine(d, cfg.entry_deadline)
+        trig = None
+        for k, (ts, row) in enumerate(after.iterrows()):
+            if ts >= deadline or ts + bar > exit_at:
+                break
+            if row["high"] >= level:
+                trig = k
+                break
+        if trig is None:
+            res.status = "skipped:no_retrace"
+            return res
+        entry = max(float(after["open"].iloc[trig]), level)
+        seen = pd.concat([window, after.iloc[:trig]])
+        after = after.iloc[trig:]
+    elif cfg.entry == "break_low":
+        level = float(window["low"].min())
+        deadline = datetime.combine(d, cfg.entry_deadline)
+        trig = None
+        for k, (ts, row) in enumerate(after.iterrows()):
+            if ts >= deadline or ts + bar > exit_at:
+                break
+            if row["low"] < level:
+                trig = k
+                break
+            if row["high"] >= prev_close:  # gap filled before the break
+                res.status = "skipped:gap_filled"
+                return res
+        if trig is None:
+            res.status = "skipped:no_break"
+            return res
+        entry = min(float(after["open"].iloc[trig]), level)
+        seen = pd.concat([window, after.iloc[:trig]])
+        after = after.iloc[trig:]
+    else:
+        entry = float(after["open"].iloc[0])
+        seen = window
     swing_at = None
     if cfg.stop == "swing_high":
-        hist = window if history is None else pd.concat([history, window])
+        hist = seen if history is None else pd.concat([history, seen])
         found = prior_swing_high(hist, entry, cfg.swing_bars)
         if found is None:
             res.status = "skipped:no_swing_high"
@@ -136,7 +188,7 @@ def run_day(day: pd.DataFrame, cfg: GapDownConfig, prev_close: float,
     elif cfg.stop == "range_high":
         if cfg.confirm_minutes <= 0:
             raise ValueError("stop='range_high' needs confirm_minutes > 0 (it is unknown at the open)")
-        stop = float(window["high"].max()) * (1 + cfg.stop_buffer_pct)
+        stop = float(seen["high"].max()) * (1 + cfg.stop_buffer_pct)
     elif cfg.stop == "prev_close":
         stop = prev_close * (1 + cfg.stop_buffer_pct)
     elif cfg.stop == "pct":
@@ -151,9 +203,12 @@ def run_day(day: pd.DataFrame, cfg: GapDownConfig, prev_close: float,
 
     tr = Trade(date=d, entry_time=after.index[0], entry=entry, stop=stop, gap_pct=gap, swing_time=swing_at,
                risk=stop - entry if np.isfinite(stop) else np.nan)
-    for ts, row in after.iterrows():
+    for k, (ts, row) in enumerate(after.iterrows()):
         if row["high"] >= stop:
-            _close(tr, ts, max(row["open"], stop), "stop", cfg)
+            # entry bar of a sell-stop entry: assume the worst (high came after
+            # the fill), but its open was before the fill, so exit at the stop
+            gap_px = stop if (k == 0 and cfg.entry != "open") else max(row["open"], stop)
+            _close(tr, ts, gap_px, "stop", cfg)
             break
         if ts + bar >= exit_at:
             _close(tr, ts, row["close"], "time", cfg)

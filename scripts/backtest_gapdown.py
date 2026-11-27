@@ -10,6 +10,7 @@ import argparse
 import json
 import sys
 from dataclasses import replace
+from datetime import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -24,6 +25,9 @@ def main() -> None:
     ap.add_argument("csv", nargs="+")
     ap.add_argument("--min-gap", type=float, help="minimum gap down, in %% (default 0: any gap down)")
     ap.add_argument("--confirm-minutes", type=int, help="minutes to wait before shorting (default 0: at the open)")
+    ap.add_argument("--entry", choices=["retrace", "open", "break_low"])
+    ap.add_argument("--retrace", type=float, help="for --entry retrace: fraction of the gap to wait for (default 0.5)")
+    ap.add_argument("--deadline", help="latest entry time HH:MM for retrace / break_low (default 12:00)")
     ap.add_argument("--stop", choices=["swing_high", "prev_close", "pct", "range_high", "none"])
     ap.add_argument("--swing-bars", type=int, help="bars on each side of a swing high (default 2)")
     ap.add_argument("--stop-pct", type=float, help="stop distance for --stop pct, in %%")
@@ -35,6 +39,13 @@ def main() -> None:
         cfg = replace(cfg, min_gap_pct=args.min_gap / 100)
     if args.confirm_minutes is not None:
         cfg = replace(cfg, confirm_minutes=args.confirm_minutes)
+    if args.entry:
+        cfg = replace(cfg, entry=args.entry)
+    if args.retrace is not None:
+        cfg = replace(cfg, retrace_frac=args.retrace)
+    if args.deadline:
+        hh, mm = map(int, args.deadline.split(":"))
+        cfg = replace(cfg, entry_deadline=time(hh, mm))
     if args.stop:
         cfg = replace(cfg, stop=args.stop)
     if args.swing_bars is not None:

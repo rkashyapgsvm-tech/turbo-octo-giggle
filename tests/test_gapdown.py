@@ -9,7 +9,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from gapdown import GapDownConfig, backtest, run_day  # noqa: E402
 
-CFG = GapDownConfig()
+CFG = GapDownConfig(entry="open")  # most tests exercise the 09:15-open entry
+RETRACE = GapDownConfig()
 
 
 def make_day(bars, date="2026-01-06", pad_to=75):
@@ -117,3 +118,26 @@ def test_backtest_uses_previous_session_close():
     days, trades = backtest(pd.concat([prior_session(), d2]), CFG)
     assert list(days["status"]) == ["skipped:no_prev_close", "traded"]
     assert len(trades) == 1 and np.isclose(trades["stop"].iloc[0], 103.0 * 1.0005)
+
+
+def test_default_entry_sells_the_bounce_halfway_back_to_prior_close():
+    # prior close 102, open 100 -> sell limit at 101; bar 4 bounces to 101.2
+    bounce = [(99.4, 101.2, 99.3, 100.9, 900)]
+    drift = [(100.9 - 0.05 * k, 101.0 - 0.05 * k, 100.8 - 0.05 * k, 100.85 - 0.05 * k, 500) for k in range(60)]
+    r = run_day(make_day(OPEN_RANGE + bounce + drift), RETRACE, prev_close=102.0, history=prior_session())
+    (t,) = r.trades
+    assert t.entry == 101.0 and t.entry_time.strftime("%H:%M") == "09:30"
+    assert np.isclose(t.stop, 103.0 * 1.0005)
+    assert t.reason == "time" and t.pct > 0
+
+
+def test_retrace_not_reached_by_deadline_means_no_trade():
+    r = run_day(make_day(OPEN_RANGE), RETRACE, prev_close=102.0, history=prior_session())
+    assert r.trades == [] and r.status == "skipped:no_retrace"
+
+
+def test_break_low_entry():
+    cfg = replace(CFG, entry="break_low", confirm_minutes=15)
+    brk = [(99.4, 99.5, 98.9, 99.0, 900)]  # trades below the 09:15-09:30 low of 99.2
+    r = run_day(make_day(OPEN_RANGE + brk), cfg, prev_close=102.0, history=prior_session())
+    assert r.trades[0].entry == 99.2
