@@ -35,7 +35,7 @@ class GapDownConfig:
     #   back toward the prior close), filled when a bar's high reaches it, up
     #   to `entry_deadline`; no fill = no trade. Works with confirm_minutes=0.
     entry: str = "retrace"
-    entry_deadline: time = time(12, 0)
+    entry_deadline: time = time(10, 30)
     retrace_frac: float = 0.5
 
     # Stop: "swing_high" = most recent swing high before entry that is above
