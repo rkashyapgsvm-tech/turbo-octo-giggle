@@ -10,7 +10,7 @@ Defaults assume NSE/BSE 5-minute candles, session 09:15–15:30 IST.
 |---|---|---|
 | Gap-down day | **Any** open below the previous session's close | `min_gap_pct` (0), `max_gap_pct` |
 | Entry | Short at the **09:15 open** | `confirm_minutes` (0) |
-| Stop | The gap fills: previous close + 0.05 %. Alternatives: a fixed % above entry (`pct`), or none | `stop`, `stop_buffer_pct`, `stop_pct` |
+| Stop | **Previous swing high** + 0.05 %: the most recent 5-min pivot high (high above the 2 candles each side) formed before 09:15 that is above the entry price, searched over the last 5 sessions. No such swing high → no trade. Alternatives: the gap fills (`prev_close`), a fixed % above entry (`pct`), or none | `stop`, `swing_bars`, `swing_lookback_days`, `stop_buffer_pct`, `stop_pct` |
 | Target | None | |
 | Exit | **Hold till 15:15**: close of the 15:10 candle, unless stopped first | `exit_time` |
 | Costs | 0.03 % per side | `cost_pct_per_side` |
@@ -26,7 +26,7 @@ than the stop). Results are reported in % of entry (net of costs) and in R
 
 ```bash
 python scripts/backtest_gapdown.py data/NIFTY50.csv data/SENSEX.csv --trades
-python scripts/backtest_gapdown.py data/NIFTY50.csv --stop pct --stop-pct 0.5
+python scripts/backtest_gapdown.py data/NIFTY50.csv --swing-bars 5
 ```
 
 Backtests aren't a guarantee of live results.

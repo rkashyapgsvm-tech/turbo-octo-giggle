@@ -28,12 +28,16 @@ class GapDownConfig:
     confirm_minutes: int = 0
     require_red_confirm: bool = False  # also need confirm-window close < day open
 
-    # Stop: "prev_close" = the gap fills (default), "pct" = stop_pct above
+    # Stop: "swing_high" = most recent swing high before entry that is above
+    #       the entry price (default; see swing_bars / swing_lookback_days),
+    #       "prev_close" = the gap fills, "pct" = stop_pct above
     #       entry, "range_high" = high of the confirm window (needs
     #       confirm_minutes > 0, since it is unknown at the open), "none".
-    stop: str = "prev_close"
+    stop: str = "swing_high"
     stop_buffer_pct: float = 0.0005
     stop_pct: float = 0.005
+    swing_bars: int = 2  # pivot high: high above this many bars on each side
+    swing_lookback_days: int = 5  # sessions searched for a swing high
 
     cost_pct_per_side: float = 0.0003
 
@@ -45,6 +49,7 @@ class Trade:
     entry: float
     stop: float
     gap_pct: float
+    swing_time: datetime | None = None  # when the swing high used as stop formed
     exit_time: datetime | None = None
     exit: float | None = None
     reason: str = ""
@@ -62,7 +67,31 @@ class DayResult:
     trades: list[Trade] = field(default_factory=list)
 
 
-def run_day(day: pd.DataFrame, cfg: GapDownConfig, prev_close: float) -> DayResult:
+def swing_highs(hist: pd.DataFrame, n: int) -> pd.Series:
+    """Confirmed pivot highs in `hist`: a bar whose high is above the n bars
+    before it and not below the n bars after it (all inside `hist`)."""
+    h = hist["high"].to_numpy(dtype=float)
+    keep = np.zeros(len(h), dtype=bool)
+    for i in range(n, len(h) - n):
+        if h[i] > h[i - n:i].max() and h[i] >= h[i + 1:i + n + 1].max():
+            keep[i] = True
+    return hist["high"][keep]
+
+
+def prior_swing_high(hist: pd.DataFrame | None, above: float, n: int) -> tuple[float, object] | None:
+    """Most recent swing high in `hist` that is above `above`."""
+    if hist is None or len(hist) < 2 * n + 1:
+        return None
+    sh = swing_highs(hist, n)
+    sh = sh[sh > above]
+    if sh.empty:
+        return None
+    return float(sh.iloc[-1]), sh.index[-1]
+
+
+def run_day(day: pd.DataFrame, cfg: GapDownConfig, prev_close: float,
+            history: pd.DataFrame | None = None) -> DayResult:
+    """`history`: candles before this session (needed for stop="swing_high")."""
     day = day.sort_index()
     d = day.index[0].date()
     if not np.isfinite(prev_close) or prev_close <= 0:
@@ -95,7 +124,16 @@ def run_day(day: pd.DataFrame, cfg: GapDownConfig, prev_close: float) -> DayResu
             return res
 
     entry = float(after["open"].iloc[0])
-    if cfg.stop == "range_high":
+    swing_at = None
+    if cfg.stop == "swing_high":
+        hist = window if history is None else pd.concat([history, window])
+        found = prior_swing_high(hist, entry, cfg.swing_bars)
+        if found is None:
+            res.status = "skipped:no_swing_high"
+            return res
+        stop = found[0] * (1 + cfg.stop_buffer_pct)
+        swing_at = found[1]
+    elif cfg.stop == "range_high":
         if cfg.confirm_minutes <= 0:
             raise ValueError("stop='range_high' needs confirm_minutes > 0 (it is unknown at the open)")
         stop = float(window["high"].max()) * (1 + cfg.stop_buffer_pct)
@@ -111,7 +149,7 @@ def run_day(day: pd.DataFrame, cfg: GapDownConfig, prev_close: float) -> DayResu
         res.status = "skipped:entry_above_stop"
         return res
 
-    tr = Trade(date=d, entry_time=after.index[0], entry=entry, stop=stop, gap_pct=gap,
+    tr = Trade(date=d, entry_time=after.index[0], entry=entry, stop=stop, gap_pct=gap, swing_time=swing_at,
                risk=stop - entry if np.isfinite(stop) else np.nan)
     for ts, row in after.iterrows():
         if row["high"] >= stop:
@@ -139,8 +177,12 @@ def backtest(df: pd.DataFrame, cfg: GapDownConfig | None = None):
     cfg = cfg or GapDownConfig()
     days, trades = [], []
     prev = np.nan
-    for d, day in df.groupby(df.index.date):
-        r = run_day(day, cfg, prev)
+    sessions = list(df.groupby(df.index.date))
+    for k, (d, day) in enumerate(sessions):
+        hist = None
+        if cfg.stop == "swing_high" and k > 0:
+            hist = pd.concat([s for _, s in sessions[max(0, k - cfg.swing_lookback_days):k]])
+        r = run_day(day, cfg, prev, hist)
         days.append({"date": d, "status": r.status, "gap_pct": r.gap_pct})
         trades += [asdict(t) for t in r.trades]
         prev = float(day.sort_index()["close"].iloc[-1])

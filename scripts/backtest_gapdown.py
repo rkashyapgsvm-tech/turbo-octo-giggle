@@ -24,7 +24,8 @@ def main() -> None:
     ap.add_argument("csv", nargs="+")
     ap.add_argument("--min-gap", type=float, help="minimum gap down, in %% (default 0: any gap down)")
     ap.add_argument("--confirm-minutes", type=int, help="minutes to wait before shorting (default 0: at the open)")
-    ap.add_argument("--stop", choices=["prev_close", "pct", "range_high", "none"])
+    ap.add_argument("--stop", choices=["swing_high", "prev_close", "pct", "range_high", "none"])
+    ap.add_argument("--swing-bars", type=int, help="bars on each side of a swing high (default 2)")
     ap.add_argument("--stop-pct", type=float, help="stop distance for --stop pct, in %%")
     ap.add_argument("--trades", action="store_true", help="print every trade")
     args = ap.parse_args()
@@ -36,6 +37,8 @@ def main() -> None:
         cfg = replace(cfg, confirm_minutes=args.confirm_minutes)
     if args.stop:
         cfg = replace(cfg, stop=args.stop)
+    if args.swing_bars is not None:
+        cfg = replace(cfg, swing_bars=args.swing_bars)
     if args.stop_pct is not None:
         cfg = replace(cfg, stop_pct=args.stop_pct / 100)
 
@@ -47,7 +50,7 @@ def main() -> None:
         rep["day_status"] = days["status"].value_counts().to_dict()
         print(json.dumps(rep, indent=2, default=str))
         if args.trades and not trades.empty:
-            cols = ["date", "gap_pct", "entry_time", "entry", "stop", "exit_time", "exit", "reason", "pct", "r_multiple"]
+            cols = ["date", "gap_pct", "entry_time", "entry", "stop", "swing_time", "exit_time", "exit", "reason", "pct", "r_multiple"]
             print(trades[cols].round({"gap_pct": 4, "pct": 3, "r_multiple": 2, "stop": 2}).to_string(index=False))
 
 
