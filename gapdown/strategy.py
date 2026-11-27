@@ -55,7 +55,7 @@ class GapDownConfig:
     # the prior close + stop_buffer_pct, entries until `entry_deadline`, hold
     # till exit_time.
     gapup_short: bool = True
-    gapup_max_pct: float = 0.0025
+    gapup_max_pct: float = 0.005
     # "retest": after the swing low breaks, wait for a bounce back up to it
     #   and a candle that touches it and closes back below; short the next
     #   candle's open (by entry_deadline).
