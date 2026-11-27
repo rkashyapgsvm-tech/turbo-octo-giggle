@@ -11,6 +11,7 @@ from gapdown import GapDownConfig, backtest, run_day  # noqa: E402
 
 CFG = GapDownConfig(entry="open")  # most tests exercise the 09:15-open entry
 RETRACE = GapDownConfig()
+GU_BREAK = replace(CFG, gapup_entry="break")
 
 
 def make_day(bars, date="2026-01-06", pad_to=75):
@@ -83,7 +84,7 @@ GAPUP_OPEN = [(100.15, 100.3, 100.0, 100.1, 900), (100.1, 100.2, 99.7, 99.75, 90
 
 def test_small_gap_up_shorts_break_of_previous_swing_low_stop_prev_close():
     drift = [(99.35 - 0.02 * k, 99.4 - 0.02 * k, 99.3 - 0.02 * k, 99.33 - 0.02 * k, 500) for k in range(60)]
-    r = run_day(make_day(GAPUP_OPEN + drift), CFG, prev_close=100.0, history=gapup_history())
+    r = run_day(make_day(GAPUP_OPEN + drift), GU_BREAK, prev_close=100.0, history=gapup_history())
     (t,) = r.trades
     assert t.setup == "gap_up"
     assert t.entry == 99.5 and t.entry_time.strftime("%H:%M") == "09:25"
@@ -93,14 +94,14 @@ def test_small_gap_up_shorts_break_of_previous_swing_low_stop_prev_close():
 
 def test_small_gap_up_stopped_at_prev_close():
     squeeze = [(99.35, 100.2, 99.3, 100.1, 1500)]
-    r = run_day(make_day(GAPUP_OPEN + squeeze), CFG, prev_close=100.0, history=gapup_history())
+    r = run_day(make_day(GAPUP_OPEN + squeeze), GU_BREAK, prev_close=100.0, history=gapup_history())
     (t,) = r.trades
     assert t.reason == "stop" and np.isclose(t.exit, 100.05)
 
 
 def test_small_gap_up_no_break_no_trade():
     hold = [(100.15, 100.3, 100.0, 100.1, 900)] * 3
-    r = run_day(make_day(hold), CFG, prev_close=100.0, history=gapup_history())
+    r = run_day(make_day(hold), GU_BREAK, prev_close=100.0, history=gapup_history())
     assert r.trades == [] and r.status == "skipped:no_swing_low_break"
 
 
@@ -109,7 +110,7 @@ def test_broken_swing_low_is_not_reused():
     # low at 99.2, so today's level is 99.2, which today's 99.3 low doesn't break
     h = gapup_history()
     h.iloc[59, h.columns.get_loc("low")] = 99.2
-    r = run_day(make_day(GAPUP_OPEN), CFG, prev_close=100.0, history=h)
+    r = run_day(make_day(GAPUP_OPEN), GU_BREAK, prev_close=100.0, history=h)
     assert r.trades == []
 
 
@@ -206,7 +207,23 @@ def test_one_minute_data_resolves_entry_bar_with_stop_touched_first():
          (99.75, 99.8, 99.4, 99.45, 1), (99.45, 99.5, 99.4, 99.45, 1)],
         columns=["open", "high", "low", "close", "volume"],
         index=pd.date_range("2026-01-06 09:15", periods=5, freq="1min"))
-    coarse = run_day(day, CFG, prev_close=100.0, history=gapup_history())
-    fine_r = run_day(day, CFG, prev_close=100.0, history=gapup_history(), fine=fine)
+    coarse = run_day(day, GU_BREAK, prev_close=100.0, history=gapup_history())
+    fine_r = run_day(day, GU_BREAK, prev_close=100.0, history=gapup_history(), fine=fine)
     assert coarse.trades[0].reason == "stop"
     assert fine_r.trades[0].reason == "time"
+
+
+def test_small_gap_up_default_sells_the_retest_of_the_broken_swing_low():
+    retest = [(99.35, 99.55, 99.3, 99.4, 900)]  # back up to 99.5 after the break
+    drift = [(99.4 - 0.02 * k, 99.45 - 0.02 * k, 99.35 - 0.02 * k, 99.38 - 0.02 * k, 500) for k in range(60)]
+    r = run_day(make_day(GAPUP_OPEN + retest + drift), CFG, prev_close=100.0, history=gapup_history())
+    (t,) = r.trades
+    assert t.setup == "gap_up" and t.entry == 99.5
+    assert t.entry_time.strftime("%H:%M") == "09:30"  # bar after the 09:25 break
+    assert np.isclose(t.stop, 100.05) and t.reason == "time" and t.pct > 0
+
+
+def test_small_gap_up_no_retest_no_trade():
+    down = [(99.35 - 0.05 * k, 99.4 - 0.05 * k, 99.2 - 0.05 * k, 99.25 - 0.05 * k, 500) for k in range(60)]
+    r = run_day(make_day(GAPUP_OPEN + down), CFG, prev_close=100.0, history=gapup_history())
+    assert r.trades == [] and r.status == "skipped:no_retest"

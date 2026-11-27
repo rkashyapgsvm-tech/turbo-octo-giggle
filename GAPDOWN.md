@@ -20,7 +20,7 @@ Defaults assume NSE/BSE 5-minute candles, session 09:15–15:30 IST.
 | Item | Rule (default) | Parameter |
 |---|---|---|
 | Day | Open **0–0.25 %** above the previous close | `gapup_short`, `gapup_max_pct` |
-| Entry | Short on a **break of the previous swing low**: the most recent 5-min pivot low (low below the 2 candles each side) that is still intact (not broken since), below the previous close, confirmed by already-closed candles. Recomputed candle by candle until **11:00** | `swing_low_bars`, `entry_deadline` |
+| Entry | Short the **retest of the previous swing low**. The swing low is the most recent 5-min pivot low (low below the 2 candles each side) that is still intact, below the previous close, confirmed by already-closed candles. Once a candle breaks it, a sell limit sits at that level and fills when a later candle trades back up to it (at the candle's open if it opens above), by **11:00**. No retest → no trade. `gapup_entry="break"` sells the break instead | `gapup_entry`, `swing_low_bars`, `entry_deadline` |
 | Stop | **Previous day's close** + 0.05 % | `stop_buffer_pct` |
 | Exit | Hold till 15:15 unless stopped | `exit_time` |
 

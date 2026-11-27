@@ -56,6 +56,10 @@ class GapDownConfig:
     # till exit_time.
     gapup_short: bool = True
     gapup_max_pct: float = 0.0025
+    # "retest": after the swing low breaks, sell when price comes back up to
+    #   it (limit at the level, on a later bar, by entry_deadline).
+    # "break": sell the break itself.
+    gapup_entry: str = "retest"
     swing_low_bars: int = 2
 
     cost_pct_per_side: float = 0.0003
@@ -287,15 +291,34 @@ def _gap_up_day(day, cfg: GapDownConfig, prev_close, history, res: DayResult, fi
         level = _intact_swing_low(lows, k, n, below=prev_close)
         if level is None or lows[k] >= level[0]:
             continue
-        entry = min(opens[k], level[0])
+        lvl, piv = level
+        if cfg.gapup_entry == "break":
+            entry = min(opens[k], lvl)
+            fills = lambda m, e=entry: m["low"] <= e  # noqa: E731
+        elif cfg.gapup_entry == "retest":
+            k2 = next((j for j in range(k + 1, len(hist))
+                       if idx[j] < deadline and idx[j] + bar <= exit_at and highs[j] >= lvl), None)
+            if k2 is None:
+                res.status = "skipped:no_retest"
+                return res
+            k = k2
+            ts = idx[k]
+            entry = max(opens[k], lvl)
+            fills = lambda m, e=entry: m["high"] >= e  # noqa: E731
+        else:
+            raise ValueError(f"unknown gapup_entry {cfg.gapup_entry!r}")
         if entry >= stop:
+            if cfg.gapup_entry == "retest":
+                res.status = "skipped:retest_above_stop"
+                return res
             continue
+        level = (lvl, piv)
         tr = Trade(date=d, entry_time=ts, entry=entry, stop=stop, gap_pct=res.gap_pct, setup="gap_up",
                    swing_time=idx[level[1]], risk=stop - entry)
         for j in range(k, len(hist)):
             tj = idx[j]
             if highs[j] >= stop:
-                if j == k and not _stopped_on_entry_bar(fine, tj, bar, lambda m: m["low"] <= entry, stop):
+                if j == k and not _stopped_on_entry_bar(fine, tj, bar, fills, stop):
                     continue
                 _close(tr, tj, stop if j == k else max(opens[j], stop), "stop", cfg)
                 break
