@@ -27,7 +27,7 @@ def main() -> None:
     ap.add_argument("--confirm-minutes", type=int, help="minutes to wait before shorting (default 0: at the open)")
     ap.add_argument("--entry", choices=["retrace", "open", "break_low"])
     ap.add_argument("--retrace", type=float, help="for --entry retrace: fraction of the gap to wait for (default 0.5)")
-    ap.add_argument("--deadline", help="latest entry time HH:MM for retrace / break_low (default 10:30)")
+    ap.add_argument("--deadline", help="latest entry time HH:MM for retrace / break_low (default 11:00)")
     ap.add_argument("--stop", choices=["swing_high", "prev_close", "pct", "range_high", "none"])
     ap.add_argument("--swing-bars", type=int, help="bars on each side of a swing high (default 2)")
     ap.add_argument("--stop-pct", type=float, help="stop distance for --stop pct, in %%")

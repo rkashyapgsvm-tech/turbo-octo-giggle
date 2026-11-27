@@ -9,7 +9,7 @@ Defaults assume NSE/BSE 5-minute candles, session 09:15–15:30 IST.
 | Item | Rule (default) | Parameter |
 |---|---|---|
 | Gap-down day | **Any** open below the previous session's close | `min_gap_pct` (0), `max_gap_pct` |
-| Entry | **Sell the bounce**: a sell limit halfway back up the gap, `open + 0.5 × (previous close − open)`, filled when price reaches it before **10:30**. No bounce by 10:30 → no trade. Alternatives: short at the 09:15 open (`open`), or on a break below the first candles' low (`break_low`) | `entry`, `retrace_frac`, `entry_deadline`, `confirm_minutes` |
+| Entry | **Sell the bounce**: a sell limit halfway back up the gap, `open + 0.5 × (previous close − open)`, filled when price reaches it before **11:00**. No bounce by 11:00 → no trade. Alternatives: short at the 09:15 open (`open`), or on a break below the first candles' low (`break_low`) | `entry`, `retrace_frac`, `entry_deadline`, `confirm_minutes` |
 | Stop | **Previous swing high** + 0.05 %: the most recent 5-min pivot high (high above the 2 candles each side) formed before 09:15 that is above the entry price, searched over the last 5 sessions. No such swing high → no trade. Alternatives: the gap fills (`prev_close`), a fixed % above entry (`pct`), or none | `stop`, `swing_bars`, `swing_lookback_days`, `stop_buffer_pct`, `stop_pct` |
 | Target | None | |
 | Exit | **Hold till 15:15**: close of the 15:10 candle, unless stopped first | `exit_time` |
