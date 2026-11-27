@@ -139,3 +139,32 @@ def test_load_groww_json(tmp_path):
     df = load_csv(str(p))
     assert len(df) == 2 and df["volume"].tolist() == [0, 10]
     assert str(df.index[0]) == "2026-11-20 09:15:00"
+
+
+# Mirror of the long setup, for shorts: OR 100-102, breakout below the low.
+QUIET_DN = (100.8, 101.0, 100.4, 100.6, 300)
+BREAKOUT_DN = (100.5, 100.6, 99.1, 99.2, 900)
+HOLD_DN = (99.2, 99.7, 98.8, 99.0, 700)
+RUN_DN = [(99.0, 99.1, 98.5, 98.6, 600), (98.6, 98.7, 95.5, 95.7, 900)]  # passes 2R
+
+
+def test_short_hits_target_on_normal_day():
+    r = run_day(make_day(OR + [QUIET_DN, BREAKOUT_DN, HOLD_DN] + RUN_DN), CFG, prev_close=100.5)
+    (t,) = r.trades
+    assert t.side == SHORT and t.reason == "target"
+
+
+def test_gap_down_short_holds_till_315():
+    # prior close 102 -> open 100.5 is a ~1.5 % gap down
+    r = run_day(make_day(OR + [QUIET_DN, BREAKOUT_DN, HOLD_DN] + RUN_DN), CFG, prev_close=102.0)
+    (t,) = r.trades
+    assert t.side == SHORT and t.hold_to_close
+    assert t.reason == "time"
+    assert t.exit_time.strftime("%H:%M") == "15:10"  # last bar that closes at 15:15
+    assert any(e["event"] == "gap_down" for e in r.events)
+
+
+def test_gap_down_hold_can_be_switched_off():
+    cfg = replace(CFG, gap_down_hold=False)
+    r = run_day(make_day(OR + [QUIET_DN, BREAKOUT_DN, HOLD_DN] + RUN_DN), cfg, prev_close=102.0)
+    assert r.trades[0].reason == "target"
