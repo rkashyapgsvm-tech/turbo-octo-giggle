@@ -46,4 +46,4 @@ data before risking capital.
 
 ## Other strategies
 
-- [Gap-Down Hold](GAPDOWN.md): on any gap-down day, short a bounce halfway back up the gap, stop above the previous swing high, hold till 15:15 (`gapdown/`, `scripts/backtest_gapdown.py`). Separate from the ORB.
+- [Gap-Down Hold](GAPDOWN.md): on any gap-down day, short a bounce halfway back up the gap, stop above the previous swing high, hold till 15:15; on a small gap up, short the break of the previous swing low with the stop at the previous close (`gapdown/`, `scripts/backtest_gapdown.py`). Separate from the ORB.

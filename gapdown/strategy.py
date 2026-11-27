@@ -49,6 +49,15 @@ class GapDownConfig:
     swing_bars: int = 2  # pivot high: high above this many bars on each side
     swing_lookback_days: int = 5  # sessions searched for a swing high
 
+    # --- small gap-up days (separate setup, also a short) -----------------
+    # Open above the prior close by at most `gapup_max_pct`: short when price
+    # breaks the most recent intact swing low (below the prior close), stop at
+    # the prior close + stop_buffer_pct, entries until `entry_deadline`, hold
+    # till exit_time.
+    gapup_short: bool = True
+    gapup_max_pct: float = 0.0025
+    swing_low_bars: int = 2
+
     cost_pct_per_side: float = 0.0003
 
 
@@ -59,6 +68,7 @@ class Trade:
     entry: float
     stop: float
     gap_pct: float
+    setup: str = "gap_down"  # gap_down / gap_up
     swing_time: datetime | None = None  # when the swing high used as stop formed
     exit_time: datetime | None = None
     exit: float | None = None
@@ -99,8 +109,29 @@ def prior_swing_high(hist: pd.DataFrame | None, above: float, n: int) -> tuple[f
     return float(sh.iloc[-1]), sh.index[-1]
 
 
+def _stopped_on_entry_bar(fine, ts, bar, fills, stop) -> bool:
+    """The entry bar touched both the entry level and the stop. With finer
+    bars (e.g. 1-min) for that bar, check whether the stop came after the
+    fill. Without them, assume it did (conservative). In the fill minute
+    itself, count it stopped only if that minute closed at or above the stop."""
+    if fine is None:
+        return True
+    sub = fine[(fine.index >= ts) & (fine.index < ts + bar)]
+    filled = False
+    for _, m in sub.iterrows():
+        if not filled:
+            if fills(m):
+                filled = True
+                if m["close"] >= stop:
+                    return True
+            continue
+        if m["high"] >= stop:
+            return True
+    return not filled  # fine data didn't show the fill -> stay conservative
+
+
 def run_day(day: pd.DataFrame, cfg: GapDownConfig, prev_close: float,
-            history: pd.DataFrame | None = None) -> DayResult:
+            history: pd.DataFrame | None = None, fine: pd.DataFrame | None = None) -> DayResult:
     """`history`: candles before this session (needed for stop="swing_high")."""
     day = day.sort_index()
     d = day.index[0].date()
@@ -109,7 +140,11 @@ def run_day(day: pd.DataFrame, cfg: GapDownConfig, prev_close: float,
     day_open = float(day["open"].iloc[0])
     gap = day_open / prev_close - 1
     res = DayResult(d, "no_gap", gap_pct=gap)
-    if gap >= 0 or gap > -cfg.min_gap_pct:
+    if gap >= 0:
+        if cfg.gapup_short and gap <= cfg.gapup_max_pct:
+            return _gap_up_day(day, cfg, prev_close, history, res, fine)
+        return res
+    if gap > -cfg.min_gap_pct:
         return res
     if cfg.max_gap_pct is not None and gap < -cfg.max_gap_pct:
         res.status = "skipped:gap_too_large"
@@ -203,8 +238,17 @@ def run_day(day: pd.DataFrame, cfg: GapDownConfig, prev_close: float,
 
     tr = Trade(date=d, entry_time=after.index[0], entry=entry, stop=stop, gap_pct=gap, swing_time=swing_at,
                risk=stop - entry if np.isfinite(stop) else np.nan)
+    if cfg.entry == "retrace":
+        fills = lambda m: m["high"] >= entry  # noqa: E731
+    else:
+        fills = lambda m: m["low"] <= entry  # noqa: E731
     for k, (ts, row) in enumerate(after.iterrows()):
         if row["high"] >= stop:
+            if k == 0 and cfg.entry != "open" and not _stopped_on_entry_bar(fine, ts, bar, fills, stop):
+                if ts + bar >= exit_at:
+                    _close(tr, ts, row["close"], "time", cfg)
+                    break
+                continue
             # entry bar of a sell-stop entry: assume the worst (high came after
             # the fill), but its open was before the fill, so exit at the stop
             gap_px = stop if (k == 0 and cfg.entry != "open") else max(row["open"], stop)
@@ -220,6 +264,67 @@ def run_day(day: pd.DataFrame, cfg: GapDownConfig, prev_close: float,
     return res
 
 
+def _gap_up_day(day, cfg: GapDownConfig, prev_close, history, res: DayResult, fine=None) -> DayResult:
+    """Small gap up: short the break of the latest intact swing low below the
+    prior close; stop at the prior close; hold till exit_time."""
+    d = day.index[0].date()
+    bar = timedelta(minutes=cfg.bar_minutes)
+    exit_at = datetime.combine(d, cfg.exit_time)
+    deadline = datetime.combine(d, cfg.entry_deadline)
+    stop = prev_close * (1 + cfg.stop_buffer_pct)
+    n = cfg.swing_low_bars
+    hist = day if history is None else pd.concat([history, day])
+    t0 = len(hist) - len(day)  # index of today's first bar in hist
+    lows = hist["low"].to_numpy(dtype=float)
+    opens = hist["open"].to_numpy(dtype=float)
+    highs = hist["high"].to_numpy(dtype=float)
+    idx = hist.index
+
+    for k in range(t0, len(hist)):
+        ts = idx[k]
+        if ts >= deadline or ts + bar > exit_at:
+            break
+        level = _intact_swing_low(lows, k, n, below=prev_close)
+        if level is None or lows[k] >= level[0]:
+            continue
+        entry = min(opens[k], level[0])
+        if entry >= stop:
+            continue
+        tr = Trade(date=d, entry_time=ts, entry=entry, stop=stop, gap_pct=res.gap_pct, setup="gap_up",
+                   swing_time=idx[level[1]], risk=stop - entry)
+        for j in range(k, len(hist)):
+            tj = idx[j]
+            if highs[j] >= stop:
+                if j == k and not _stopped_on_entry_bar(fine, tj, bar, lambda m: m["low"] <= entry, stop):
+                    continue
+                _close(tr, tj, stop if j == k else max(opens[j], stop), "stop", cfg)
+                break
+            if tj + bar >= exit_at:
+                _close(tr, tj, hist["close"].iloc[j], "time", cfg)
+                break
+        else:
+            _close(tr, idx[-1], hist["close"].iloc[-1], "end_of_data", cfg)
+        res.trades.append(tr)
+        res.status = "traded"
+        return res
+    res.status = "skipped:no_swing_low_break"
+    return res
+
+
+def _intact_swing_low(lows: np.ndarray, k: int, n: int, below: float):
+    """Most recent pivot low confirmed before bar k (n bars each side, all
+    before k) that is below `below` and not yet broken by bars before k."""
+    run_min = np.inf  # min low of bars after the candidate pivot, up to k-1
+    for i in range(k - 1, n - 1, -1):
+        if i + n <= k - 1:  # pivot needs n confirming bars before bar k
+            li = lows[i]
+            if li < lows[i - n:i].min() and li <= lows[i + 1:i + n + 1].min():
+                if li < below and run_min >= li:
+                    return li, i
+        run_min = min(run_min, lows[i])
+    return None
+
+
 def _close(tr: Trade, when, px, reason, cfg: GapDownConfig):
     tr.exit_time, tr.exit, tr.reason = when, float(px), reason
     net = (tr.entry - tr.exit) - cfg.cost_pct_per_side * (tr.entry + tr.exit)
@@ -228,16 +333,20 @@ def _close(tr: Trade, when, px, reason, cfg: GapDownConfig):
     tr.r_multiple = net / tr.risk if np.isfinite(tr.risk) and tr.risk > 0 else np.nan
 
 
-def backtest(df: pd.DataFrame, cfg: GapDownConfig | None = None):
+def backtest(df: pd.DataFrame, cfg: GapDownConfig | None = None, fine: pd.DataFrame | None = None):
+    """`fine`: optional finer candles (e.g. 1-min) over the same period, used
+    only to tell whether the stop came before or after the fill when both
+    happen inside one entry bar."""
     cfg = cfg or GapDownConfig()
+    fine_by_day = {d: g for d, g in fine.groupby(fine.index.date)} if fine is not None else {}
     days, trades = [], []
     prev = np.nan
     sessions = list(df.groupby(df.index.date))
     for k, (d, day) in enumerate(sessions):
         hist = None
-        if cfg.stop == "swing_high" and k > 0:
+        if (cfg.stop == "swing_high" or cfg.gapup_short) and k > 0:
             hist = pd.concat([s for _, s in sessions[max(0, k - cfg.swing_lookback_days):k]])
-        r = run_day(day, cfg, prev, hist)
+        r = run_day(day, cfg, prev, hist, fine_by_day.get(d))
         days.append({"date": d, "status": r.status, "gap_pct": r.gap_pct})
         trades += [asdict(t) for t in r.trades]
         prev = float(day.sort_index()["close"].iloc[-1])

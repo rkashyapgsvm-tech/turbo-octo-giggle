@@ -31,6 +31,8 @@ def main() -> None:
     ap.add_argument("--stop", choices=["swing_high", "prev_close", "pct", "range_high", "none"])
     ap.add_argument("--swing-bars", type=int, help="bars on each side of a swing high (default 2)")
     ap.add_argument("--stop-pct", type=float, help="stop distance for --stop pct, in %%")
+    ap.add_argument("--fine", nargs="+", help="1-min CSVs, one per input CSV in the same order, "
+                    "to resolve bars where both the entry and the stop were touched")
     ap.add_argument("--trades", action="store_true", help="print every trade")
     args = ap.parse_args()
 
@@ -53,15 +55,16 @@ def main() -> None:
     if args.stop_pct is not None:
         cfg = replace(cfg, stop_pct=args.stop_pct / 100)
 
-    for path in args.csv:
+    fines = args.fine or [None] * len(args.csv)
+    for path, fine_path in zip(args.csv, fines):
         df = load_csv(path)
-        days, trades = backtest(df, cfg)
+        days, trades = backtest(df, cfg, load_csv(fine_path) if fine_path else None)
         print(f"\n=== {Path(path).name}: {df.index[0].date()} -> {df.index[-1].date()} ===")
         rep = summarize(trades, days)
         rep["day_status"] = days["status"].value_counts().to_dict()
         print(json.dumps(rep, indent=2, default=str))
         if args.trades and not trades.empty:
-            cols = ["date", "gap_pct", "entry_time", "entry", "stop", "swing_time", "exit_time", "exit", "reason", "pct", "r_multiple"]
+            cols = ["date", "setup", "gap_pct", "entry_time", "entry", "stop", "swing_time", "exit_time", "exit", "reason", "pct", "r_multiple"]
             print(trades[cols].round({"gap_pct": 4, "pct": 3, "r_multiple": 2, "stop": 2}).to_string(index=False))
 
 

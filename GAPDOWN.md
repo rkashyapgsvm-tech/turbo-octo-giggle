@@ -1,4 +1,4 @@
-# Gap-Down Hold
+# Gap-Down Hold (+ small gap-up short)
 
 A separate intraday strategy, independent of the Confirmed ORB. When the
 market opens below the previous close, go short and hold till 15:15.
@@ -15,6 +15,18 @@ Defaults assume NSE/BSE 5-minute candles, session 09:15–15:30 IST.
 | Exit | **Hold till 15:15**: close of the 15:10 candle, unless stopped first | `exit_time` |
 | Costs | 0.03 % per side | `cost_pct_per_side` |
 
+### Second setup: small gap up
+
+| Item | Rule (default) | Parameter |
+|---|---|---|
+| Day | Open **0–0.25 %** above the previous close | `gapup_short`, `gapup_max_pct` |
+| Entry | Short on a **break of the previous swing low**: the most recent 5-min pivot low (low below the 2 candles each side) that is still intact (not broken since), below the previous close, confirmed by already-closed candles. Recomputed candle by candle until **11:00** | `swing_low_bars`, `entry_deadline` |
+| Stop | **Previous day's close** + 0.05 % | `stop_buffer_pct` |
+| Exit | Hold till 15:15 unless stopped | `exit_time` |
+
+The stop has to sit above the entry, so only swing lows below the previous
+close count: the gap has to fill before this setup can trigger.
+
 Optional confirmation mode (with `entry="open"`): `confirm_minutes=15` waits till 09:30, skips the
 day if the gap has already filled, and shorts at the 09:30 open. Only in
 this mode can the stop be the high of the waiting window (`stop="range_high"`);
@@ -27,12 +39,14 @@ better. The sample is small (8–13 trades per index); treat it as a lead,
 not a proven edge.
 
 If the stop is touched on the entry candle itself, the backtest assumes the
-stop was hit (conservative). If a candle gaps through the stop, the fill is the candle's open (worse
+stop was hit (conservative), unless 1-minute candles are given
+(`backtest(df, cfg, fine=df_1m)` / `--fine`): then it checks whether the stop
+came after the fill. If a candle gaps through the stop, the fill is the candle's open (worse
 than the stop). Results are reported in % of entry (net of costs) and in R
 (multiples of the initial risk).
 
 ```bash
-python scripts/backtest_gapdown.py data/NIFTY50.csv data/SENSEX.csv --trades
+python scripts/backtest_gapdown.py data/NIFTY50.csv data/SENSEX.csv --fine data/NIFTY50_1m.csv data/SENSEX_1m.csv --trades
 python scripts/backtest_gapdown.py data/NIFTY50.csv --entry open
 python scripts/backtest_gapdown.py data/NIFTY50.csv --retrace 0.75 --deadline 12:00
 ```

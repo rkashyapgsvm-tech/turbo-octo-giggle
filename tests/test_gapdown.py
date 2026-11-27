@@ -56,9 +56,61 @@ def test_tiny_gap_counts():
     assert len(r.trades) == 1
 
 
-def test_flat_or_gap_up_open_is_not_traded():
-    assert run_day(make_day(OPEN_RANGE), CFG, prev_close=100.0).status == "no_gap"
-    assert run_day(make_day(OPEN_RANGE), CFG, prev_close=99.0).status == "no_gap"
+def test_big_gap_up_is_not_traded():
+    assert run_day(make_day(OPEN_RANGE), CFG, prev_close=99.0).status == "no_gap"  # +1 % gap up
+
+
+def test_gap_up_short_can_be_switched_off():
+    cfg = replace(CFG, gapup_short=False)
+    assert run_day(make_day(OPEN_RANGE), cfg, prev_close=100.0).status == "no_gap"
+
+
+# ---- small gap up: short the break of the previous swing low ----------------
+
+def gapup_history():
+    """Yesterday closes at 100 with an intact swing low at 99.5 in the afternoon."""
+    bars = [(100.0, 100.2, 99.9, 100.0, 500)] * 50
+    bars += [(100.0, 100.1, 99.8, 99.9, 500), (99.9, 100.0, 99.7, 99.8, 500),
+             (99.8, 99.9, 99.5, 99.7, 500),  # swing low 99.5
+             (99.7, 99.9, 99.6, 99.8, 500), (99.8, 100.0, 99.7, 99.9, 500)]
+    bars += [(99.9, 100.1, 99.8, 100.0, 500)] * 20
+    return make_day(bars, date="2026-01-05")
+
+
+GAPUP_OPEN = [(100.15, 100.3, 100.0, 100.1, 900), (100.1, 100.2, 99.7, 99.75, 900),
+              (99.75, 99.8, 99.3, 99.35, 1200)]  # breaks 99.5 on the third bar
+
+
+def test_small_gap_up_shorts_break_of_previous_swing_low_stop_prev_close():
+    drift = [(99.35 - 0.02 * k, 99.4 - 0.02 * k, 99.3 - 0.02 * k, 99.33 - 0.02 * k, 500) for k in range(60)]
+    r = run_day(make_day(GAPUP_OPEN + drift), CFG, prev_close=100.0, history=gapup_history())
+    (t,) = r.trades
+    assert t.setup == "gap_up"
+    assert t.entry == 99.5 and t.entry_time.strftime("%H:%M") == "09:25"
+    assert np.isclose(t.stop, 100.0 * 1.0005)
+    assert t.reason == "time" and t.pct > 0
+
+
+def test_small_gap_up_stopped_at_prev_close():
+    squeeze = [(99.35, 100.2, 99.3, 100.1, 1500)]
+    r = run_day(make_day(GAPUP_OPEN + squeeze), CFG, prev_close=100.0, history=gapup_history())
+    (t,) = r.trades
+    assert t.reason == "stop" and np.isclose(t.exit, 100.05)
+
+
+def test_small_gap_up_no_break_no_trade():
+    hold = [(100.15, 100.3, 100.0, 100.1, 900)] * 3
+    r = run_day(make_day(hold), CFG, prev_close=100.0, history=gapup_history())
+    assert r.trades == [] and r.status == "skipped:no_swing_low_break"
+
+
+def test_broken_swing_low_is_not_reused():
+    # yesterday's 99.5 swing low was broken later in the day by a new swing
+    # low at 99.2, so today's level is 99.2, which today's 99.3 low doesn't break
+    h = gapup_history()
+    h.iloc[59, h.columns.get_loc("low")] = 99.2
+    r = run_day(make_day(GAPUP_OPEN), CFG, prev_close=100.0, history=h)
+    assert r.trades == []
 
 
 def test_stop_when_gap_fills():
@@ -141,3 +193,20 @@ def test_break_low_entry():
     brk = [(99.4, 99.5, 98.9, 99.0, 900)]  # trades below the 09:15-09:30 low of 99.2
     r = run_day(make_day(OPEN_RANGE + brk), cfg, prev_close=102.0, history=prior_session())
     assert r.trades[0].entry == 99.2
+
+
+def test_one_minute_data_resolves_entry_bar_with_stop_touched_first():
+    # 09:15 bar opens above the stop (gap up), then falls through the swing
+    # low: on 5-min data alone it counts as stopped; 1-min data shows the
+    # high came first, so the trade stays open.
+    first = (100.15, 100.3, 99.4, 99.45, 900)  # breaks 99.5 in the same bar
+    day = make_day([first])
+    fine = pd.DataFrame(
+        [(100.15, 100.3, 100.1, 100.2, 1), (100.2, 100.2, 99.9, 99.95, 1), (99.95, 99.96, 99.7, 99.75, 1),
+         (99.75, 99.8, 99.4, 99.45, 1), (99.45, 99.5, 99.4, 99.45, 1)],
+        columns=["open", "high", "low", "close", "volume"],
+        index=pd.date_range("2026-01-06 09:15", periods=5, freq="1min"))
+    coarse = run_day(day, CFG, prev_close=100.0, history=gapup_history())
+    fine_r = run_day(day, CFG, prev_close=100.0, history=gapup_history(), fine=fine)
+    assert coarse.trades[0].reason == "stop"
+    assert fine_r.trades[0].reason == "time"
