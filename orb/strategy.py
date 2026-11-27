@@ -269,7 +269,7 @@ def _manage(tr: Trade, j, t, o, h, l, c, or_high, or_low, cfg: ORBConfig, exit_a
             px = max(o[k], tr.target) if side == LONG else min(o[k], tr.target)
             _close(tr, t[k], px, "target", cfg)
             return k + 1
-        if cfg.exit_on_close_inside and not (tr.hold_to_close and cfg.gap_down_skip_failure_exit):
+        if cfg.exit_on_close_inside and not tr.hold_to_close:
             inside = c[k] < or_high if side == LONG else c[k] > or_low
             if inside:
                 _close(tr, t[k], c[k], "failed_breakout", cfg)

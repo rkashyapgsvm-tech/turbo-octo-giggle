@@ -79,7 +79,7 @@ and again, which is where ORB losses usually pile up.
 | Break-even | Once price reaches **+1R**, move the stop to entry |
 | Failure exit | If a candle closes back inside the OR after entry, exit at that close. A breakout that falls back in has turned into a fakeout |
 | Time exit | Flat by **15:15** |
-| Gap-down hold | If the day opens **≥ 0.25 %** below the prior close, a short ignores the 2R target and the failure exit and is **held till 15:15**. The stop and break-even move still apply. Longs are managed normally unless `gap_down_hold_longs=True`. Set `gap_down_skip_failure_exit=False` to drop only the target and keep the failure exit |
+| Gap-down hold | If the day opens **≥ 0.25 %** below the prior close, a short ignores the 2R target and the failure exit and is **held till 15:15**. The stop and break-even move still apply. Longs are managed normally unless `gap_down_hold_longs=True` |
 | Position size | `risk_per_trade` (default 1 % of capital) ÷ (entry − stop) |
 
 Same-bar ambiguity: if a candle touches both stop and target, the
