@@ -71,3 +71,11 @@ Results so far (5-min signals, 1-min fills, costs included, 28 Sep – 27 Nov 20
 
 The out-of-sample loss on Bank Nifty, in a period when it rose about 15 %,
 means the Nifty/Sensex gains are not evidence of an edge yet.
+
+### Forward test
+
+`forward/RESULTS.md` tracks the frozen rules (`gapdown/frozen.py`) on
+sessions after 27 Nov 2026 only. A weekly scheduled task fetches new Nifty,
+Sensex and Bank Nifty candles from Groww, merges them into `forward/data/`
+(`scripts/forward_ingest.py`), so history builds up past Groww's ~90-day
+window, then runs `scripts/forward_test.py` and commits the update.
