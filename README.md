@@ -1,4 +1,11 @@
-# Confirmed ORB
+# Intraday strategies
+
+Two NSE intraday strategies on 5-minute candles, sharing one data loader and report:
+
+- **Confirmed ORB** (`orb/`, below): an opening range breakout that skips fakeouts.
+- **ABCD continuation** (`abcd/`): buys/sells the second leg of an impulse → pullback → resume move. See [ABCD.md](ABCD.md); run with `python scripts/backtest_abcd.py data/X_5m.csv --compare`.
+
+## Confirmed ORB
 
 An Opening Range Breakout strategy that **doesn't trade fakeouts**. It waits
 for a breakout to prove itself (a strong closed candle beyond a buffer, with
