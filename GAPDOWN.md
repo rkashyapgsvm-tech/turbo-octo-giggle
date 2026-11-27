@@ -54,3 +54,20 @@ python scripts/backtest_gapdown.py data/NIFTY50.csv --retrace 0.75 --deadline 12
 ```
 
 Backtests aren't a guarantee of live results.
+
+## Status: rules frozen (27 Nov 2026)
+
+The defaults in `GapDownConfig` are frozen as of commit `fa82076`. Don't
+tune them further on the data below; judge them only on sessions after
+27 Nov 2026.
+
+Results so far (5-min signals, 1-min fills, costs included, 28 Sep – 27 Nov 2026):
+
+| Index | Used to set the rules? | Trades | Win rate | Total |
+|---|---|---|---|---|
+| Nifty 50 | Yes | 19 | 42 % | +1.91 % |
+| Sensex | Yes | 14 | 50 % | +1.93 % |
+| Bank Nifty | **No (out of sample)** | 20 | 10 % | **−4.58 %** |
+
+The out-of-sample loss on Bank Nifty, in a period when it rose about 15 %,
+means the Nifty/Sensex gains are not evidence of an edge yet.
