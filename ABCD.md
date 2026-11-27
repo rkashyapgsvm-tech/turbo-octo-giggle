@@ -132,3 +132,27 @@ many of those "pullbacks" are noise. A larger value finds cleaner patterns
 but confirms C later, which raises the entry and cuts the reward to D. Tune
 it, along with `min_rr`, on your own data, and check the result on a period
 you did not tune on.
+
+## 8. Forward test
+
+The parameters above were frozen on 27 Nov 2026 in `forward/config.json`, and
+the strategy is run on every session from **30 Nov 2026** on, for Reliance,
+HDFC Bank, ICICI Bank, Infosys, TCS and SBI. None of these sessions were used
+to choose the parameters. A scheduled task fetches each day's Groww 5-minute
+candles after the close and commits them along with the results:
+
+- `forward/REPORT.md`: running results against the in-sample numbers, with a
+  verdict that stays "too early" until there are 100 trades
+- `forward/ledger.csv`: every forward trade
+- `forward/candles/<SYMBOL>.csv`: the raw candles, so any result can be rebuilt
+
+```bash
+python scripts/forward_abcd.py status                         # sessions stored so far
+python scripts/forward_abcd.py ingest --symbol TCS file.json  # add candles by hand
+python scripts/forward_abcd.py run                            # rebuild ledger + report
+```
+
+The forward test always uses the frozen parameters, even if the defaults in
+`abcd/config.py` change. If the strategy code changes, the report shows a
+warning. At about 4–5 trades a day across the six stocks, 100 trades takes
+roughly a month.

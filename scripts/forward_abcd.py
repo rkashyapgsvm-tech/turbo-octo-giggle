@@ -1,0 +1,254 @@
+#!/usr/bin/env python3
+"""Forward test of the ABCD strategy on sessions it was never tuned on.
+
+The parameters are frozen in forward/config.json when the test starts, so later
+edits to ABCDConfig defaults do not change the forward test. The strategy code
+is fingerprinted too, and the report warns if it has changed since the freeze.
+
+    python scripts/forward_abcd.py init --start 2026-11-30      # once
+    python scripts/forward_abcd.py status                       # what to fetch next
+    python scripts/forward_abcd.py ingest --symbol TCS groww.json [more.json ...]
+    python scripts/forward_abcd.py run                          # ledger + REPORT.md
+
+Candles live in forward/candles/<SYMBOL>.csv and are committed, so every
+result can be rebuilt from the repository alone.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import os
+import sys
+from dataclasses import asdict, fields
+from datetime import date, datetime, time
+from pathlib import Path
+
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from abcd import ABCDConfig, load_csv, run_day, summarize  # noqa: E402
+
+FWD = Path(os.environ.get("ABCD_FORWARD_DIR", ROOT / "forward"))  # override for dry runs
+CANDLES = FWD / "candles"
+CONFIG = FWD / "config.json"
+SYMBOLS = ["RELIANCE", "HDFCBANK", "ICICIBANK", "INFY", "TCS", "SBIN"]
+# In-sample result the forward test is checked against (ABCD.md section 6).
+IN_SAMPLE = {"period": "2026-08-31 to 2026-11-27", "trades": 265, "win_rate": 0.457, "avg_r": 0.153}
+MIN_TRADES_FOR_VERDICT = 100
+
+
+# ----------------------------------------------------------------------------
+# frozen config
+# ----------------------------------------------------------------------------
+
+def code_fingerprint() -> str:
+    h = hashlib.sha256()
+    for f in ("abcd/strategy.py", "abcd/config.py"):
+        h.update((ROOT / f).read_bytes())
+    return h.hexdigest()[:16]
+
+
+def cfg_to_dict(cfg: ABCDConfig) -> dict:
+    return {k: v.strftime("%H:%M") if isinstance(v, time) else v for k, v in asdict(cfg).items()}
+
+
+def cfg_from_dict(d: dict) -> ABCDConfig:
+    kw = {}
+    for f in fields(ABCDConfig):
+        if f.name not in d:
+            continue  # a field added after the freeze keeps its default
+        v = d[f.name]
+        kw[f.name] = time.fromisoformat(v) if isinstance(f.default, time) else v
+    return ABCDConfig(**kw)
+
+
+def load_frozen() -> tuple[ABCDConfig, dict]:
+    if not CONFIG.exists():
+        sys.exit("forward/config.json not found: run `init` first")
+    meta = json.loads(CONFIG.read_text())
+    return cfg_from_dict(meta["params"]), meta
+
+
+# ----------------------------------------------------------------------------
+# candles
+# ----------------------------------------------------------------------------
+
+def stored(symbol: str) -> pd.DataFrame:
+    p = CANDLES / f"{symbol}.csv"
+    if not p.exists():
+        return pd.DataFrame(columns=["open", "high", "low", "close", "volume"],
+                            index=pd.DatetimeIndex([], name="timestamp"))
+    return load_csv(str(p))
+
+
+def complete_sessions(df: pd.DataFrame, cfg: ABCDConfig) -> list[date]:
+    """Weekday sessions whose candles reach the strategy's exit time."""
+    last_needed = (datetime.combine(date.min, cfg.exit_time) - pd.Timedelta(minutes=cfg.bar_minutes)).time()
+    out = []
+    for d, day in df.groupby(df.index.date):
+        if pd.Timestamp(d).dayofweek < 5 and day.index.max().time() >= last_needed:
+            out.append(d)
+    return out
+
+
+def cmd_init(args):
+    if CONFIG.exists() and not args.force:
+        sys.exit("forward/config.json already exists; the test is frozen (use --force to restart it)")
+    start = date.fromisoformat(args.start)
+    meta = {
+        "start": start.isoformat(),
+        "frozen_at": datetime.now().isoformat(timespec="seconds"),
+        "symbols": SYMBOLS,
+        "code_fingerprint": code_fingerprint(),
+        "params": cfg_to_dict(ABCDConfig()),
+        "in_sample": IN_SAMPLE,
+    }
+    CANDLES.mkdir(parents=True, exist_ok=True)
+    CONFIG.write_text(json.dumps(meta, indent=2) + "\n")
+    print(f"froze ABCD params; forward test starts {start}")
+
+
+def cmd_ingest(args):
+    _, meta = load_frozen()
+    start = pd.Timestamp(meta["start"])
+    sym = args.symbol.upper()
+    if sym not in meta["symbols"]:
+        sys.exit(f"{sym} is not in the forward test ({', '.join(meta['symbols'])})")
+    old = stored(sym)
+    new = pd.concat([load_csv(f) for f in args.files])
+    new = new[new.index >= start]
+    merged = pd.concat([old, new])
+    merged = merged[~merged.index.duplicated(keep="last")].sort_index()
+    CANDLES.mkdir(parents=True, exist_ok=True)
+    out = merged.copy()
+    out.index = out.index.strftime("%Y-%m-%dT%H:%M:%S")
+    out.index.name = "timestamp"
+    out.to_csv(CANDLES / f"{sym}.csv")
+    print(f"{sym}: {len(old)} -> {len(merged)} candles "
+          f"({merged.index.min()} -> {merged.index.max()})" if len(merged) else f"{sym}: no candles on/after {start.date()}")
+
+
+def cmd_status(args):
+    cfg, meta = load_frozen()
+    print(f"forward test start {meta['start']}")
+    for s in meta["symbols"]:
+        df = stored(s)
+        sess = complete_sessions(df, cfg)
+        last = sess[-1].isoformat() if sess else "none"
+        print(f"{s:10s} complete sessions {len(sess):3d}  last {last}")
+
+
+# ----------------------------------------------------------------------------
+# run + report
+# ----------------------------------------------------------------------------
+
+def cmd_run(args):
+    cfg, meta = load_frozen()
+    start = date.fromisoformat(meta["start"])
+    rows, sessions = [], {}
+    for s in meta["symbols"]:
+        df = stored(s)
+        days = [d for d in complete_sessions(df, cfg) if d >= start]
+        sessions[s] = len(days)
+        for d in days:
+            r = run_day(df[df.index.date == d], cfg)
+            for t in r.trades:
+                rows.append({"symbol": s, **asdict(t)})
+    cols = ["symbol", "date", "side", "entry_time", "entry", "stop", "target", "a", "b", "c", "retrace",
+            "exit_time", "exit", "reason", "risk", "r_multiple"]
+    ledger = pd.DataFrame(rows, columns=cols)
+    if not ledger.empty:
+        ledger = ledger.sort_values(["entry_time", "symbol"]).reset_index(drop=True)
+    num = ledger.select_dtypes("number").columns
+    ledger.assign(**{c: ledger[c].round(4) for c in num}).to_csv(FWD / "ledger.csv", index=False)
+    report = build_report(ledger, sessions, meta)
+    (FWD / "REPORT.md").write_text(report)
+    print(report)
+
+
+def build_report(ledger: pd.DataFrame, sessions: dict, meta: dict) -> str:
+    n_sess = max(sessions.values()) if sessions else 0
+    ins = meta["in_sample"]
+    L = [f"# ABCD forward test\n",
+         f"Frozen parameters from `forward/config.json`, applied to sessions from **{meta['start']}** on. "
+         f"In-sample reference ({ins['period']}): {ins['trades']} trades, win rate {ins['win_rate']:.0%}, "
+         f"avg {ins['avg_r']:+.3f}R per trade.\n"]
+    if code_fingerprint() != meta["code_fingerprint"]:
+        L.append("> **Warning:** `abcd/strategy.py` or `abcd/config.py` changed after the freeze. "
+                 "Results below use the current code with the frozen parameters, so they may not match what "
+                 "the frozen strategy would have done.\n")
+    L.append(f"Sessions evaluated: **{n_sess}** "
+             f"({', '.join(f'{k} {v}' for k, v in sessions.items())}). Last updated {date.today().isoformat()}.\n")
+    if ledger.empty:
+        L.append("No trades yet.\n")
+        return "\n".join(L)
+
+    r = ledger["r_multiple"]
+    s = summarize(ledger)
+    n = len(r)
+    se = r.std(ddof=1) / math.sqrt(n) if n > 1 else float("nan")
+    lo, hi = r.mean() - 1.96 * se, r.mean() + 1.96 * se
+    L += ["## Results\n",
+          "| | Forward | In-sample |", "|---|---|---|",
+          f"| Trades | {n} | {ins['trades']} |",
+          f"| Win rate | {s['win_rate']:.1%} | {ins['win_rate']:.1%} |",
+          f"| Avg R per trade | {s['avg_r']:+.3f} | {ins['avg_r']:+.3f} |",
+          f"| 95% range for avg R | {lo:+.3f} to {hi:+.3f} | |",
+          f"| Total R | {s['total_r']:+.2f} | |",
+          f"| Profit factor | {s['profit_factor']} | 1.34 |",
+          f"| Max drawdown | {s['max_drawdown_r']}R | 14.0R |",
+          f"| Max losing streak | {s['max_losing_streak']} | 8 |", ""]
+    L.append("## Verdict so far\n")
+    if n < MIN_TRADES_FOR_VERDICT:
+        L.append(f"Too early: {n} of {MIN_TRADES_FOR_VERDICT} trades. Don't change parameters or draw "
+                 f"conclusions yet.\n")
+    elif hi < 0:
+        L.append("The edge is gone: the whole 95% range for avg R is below zero.\n")
+    elif lo > 0:
+        L.append("Positive so far: the whole 95% range for avg R is above zero.\n")
+    elif lo <= ins["avg_r"] <= hi:
+        L.append("Consistent with the in-sample result, but zero is also inside the range: not yet proven.\n")
+    else:
+        L.append("Weaker than in-sample, and not clearly different from zero.\n")
+
+    by = ledger.groupby("symbol")["r_multiple"].agg(trades="count", total_r="sum", avg_r="mean")
+    by["win_rate"] = ledger.groupby("symbol")["r_multiple"].apply(lambda x: (x > 0).mean())
+    L += ["## By stock\n", "| Stock | Trades | Win rate | Avg R | Total R |", "|---|---|---|---|---|"]
+    for sym, row in by.iterrows():
+        L.append(f"| {sym} | {int(row.trades)} | {row.win_rate:.0%} | {row.avg_r:+.2f} | {row.total_r:+.2f} |")
+    side = ledger.groupby("side")["r_multiple"].agg(["count", "sum"])
+    L += ["", "## By side\n", "| Side | Trades | Total R |", "|---|---|---|"]
+    for k, row in side.iterrows():
+        L.append(f"| {'Long' if k == 1 else 'Short'} | {int(row['count'])} | {row['sum']:+.2f} |")
+    L += ["", f"Exits: {', '.join(f'{k} {v}' for k, v in s['exits'].items())}.", "",
+          "## Last 10 trades\n", "| Entry | Stock | Side | Entry px | Exit px | Exit | R |", "|---|---|---|---|---|---|---|"]
+    for _, t in ledger.tail(10).iloc[::-1].iterrows():
+        L.append(f"| {pd.Timestamp(t.entry_time):%Y-%m-%d %H:%M} | {t.symbol} | {'L' if t.side == 1 else 'S'} | "
+                 f"{t.entry:.2f} | {t.exit:.2f} | {t.reason} | {t.r_multiple:+.2f} |")
+    return "\n".join(L) + "\n"
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("init")
+    p.add_argument("--start", required=True, help="first session of the forward test (YYYY-MM-DD)")
+    p.add_argument("--force", action="store_true")
+    p.set_defaults(fn=cmd_init)
+    p = sub.add_parser("ingest")
+    p.add_argument("--symbol", required=True)
+    p.add_argument("files", nargs="+", help="Groww candle JSON (as saved by the fetch tool) or CSV")
+    p.set_defaults(fn=cmd_ingest)
+    sub.add_parser("status").set_defaults(fn=cmd_status)
+    sub.add_parser("run").set_defaults(fn=cmd_run)
+    args = ap.parse_args()
+    args.fn(args)
+
+
+if __name__ == "__main__":
+    main()
