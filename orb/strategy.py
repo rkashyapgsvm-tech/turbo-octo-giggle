@@ -30,7 +30,6 @@ class Trade:
     exit: float | None = None
     reason: str = ""
     risk: float = 0.0
-    hold_to_close: bool = False  # gap-down day: ignore target / failure exit
     r_multiple: float = 0.0  # net of costs
 
 
@@ -113,16 +112,6 @@ def run_day(day: pd.DataFrame, cfg: ORBConfig, atr: float = np.nan, prev_close: 
             res.status = "skipped:gap_too_large"
             return res
 
-    gap_down = (
-        cfg.gap_down_hold
-        and np.isfinite(prev_close)
-        and prev_close > 0
-        and day["open"].iloc[0] <= prev_close * (1 - cfg.gap_down_min_pct)
-    )
-    if gap_down:
-        res.events.append({"date": d, "time": day.index[0], "event": "gap_down", "side": SHORT,
-                           "gap_pct": float(day["open"].iloc[0] / prev_close - 1)})
-
     vwap = _vwap(day) if cfg.use_vwap else None
     has_volume = day["volume"].fillna(0).sum() > 0
     or_vol = float(or_bars["volume"].fillna(0).mean())
@@ -167,8 +156,7 @@ def run_day(day: pd.DataFrame, cfg: ORBConfig, atr: float = np.nan, prev_close: 
                 if trade is None:
                     i += 1
                     continue
-                trade.hold_to_close = gap_down and (side == SHORT or cfg.gap_down_hold_longs)
-                log("entry", i + 1, side, price=trade.entry, hold_to_close=trade.hold_to_close)
+                log("entry", i + 1, side, price=trade.entry)
                 i = _manage(trade, i + 1, t, o, h, l, c, or_high, or_low, cfg, exit_at, bar)
                 res.trades.append(trade)
                 trades_today += 1
@@ -260,7 +248,7 @@ def _manage(tr: Trade, j, t, o, h, l, c, or_high, or_low, cfg: ORBConfig, exit_a
     k = j
     while k < n:
         hit_stop = l[k] <= stop if side == LONG else h[k] >= stop
-        hit_tgt = not tr.hold_to_close and (h[k] >= tr.target if side == LONG else l[k] <= tr.target)
+        hit_tgt = h[k] >= tr.target if side == LONG else l[k] <= tr.target
         if hit_stop:  # conservative: stop first if both touched
             px = min(o[k], stop) if side == LONG else max(o[k], stop)  # gap through stop
             _close(tr, t[k], px, "stop" if stop != tr.entry else "breakeven", cfg)
@@ -269,7 +257,7 @@ def _manage(tr: Trade, j, t, o, h, l, c, or_high, or_low, cfg: ORBConfig, exit_a
             px = max(o[k], tr.target) if side == LONG else min(o[k], tr.target)
             _close(tr, t[k], px, "target", cfg)
             return k + 1
-        if cfg.exit_on_close_inside and not tr.hold_to_close:
+        if cfg.exit_on_close_inside:
             inside = c[k] < or_high if side == LONG else c[k] > or_low
             if inside:
                 _close(tr, t[k], c[k], "failed_breakout", cfg)

@@ -41,15 +41,6 @@ class ORBConfig:
     exit_on_close_inside: bool = True
     max_trades_per_day: int = 1
 
-    # --- gap-down days: hold till the time exit ----------------------------
-    # On a day that opens at least `gap_down_min_pct` below the prior close,
-    # a short is not taken off at the fixed target or on a close back inside
-    # the range: it rides until `exit_time` (15:15). The stop (and the move to
-    # break-even) still applies.
-    gap_down_hold: bool = True
-    gap_down_min_pct: float = 0.0025  # 0.25 % below prior close
-    gap_down_hold_longs: bool = False  # also hold longs on gap-down days
-
     # --- costs / sizing ---------------------------------------------------
     cost_pct_per_side: float = 0.0003  # brokerage + taxes + slippage, per side
     risk_per_trade: float = 0.01
