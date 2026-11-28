@@ -34,7 +34,10 @@ class GapDownConfig:
     # entry="retrace": sell limit at day_open + retrace_frac x gap (a bounce
     #   back toward the prior close), filled when a bar's high reaches it, up
     #   to `entry_deadline`; no fill = no trade. Works with confirm_minutes=0.
-    entry: str = "retrace"
+    # entry="at_time": short at the open of the 1-min candle at `entry_at`
+    #   (needs 1-min data); skipped if price is back at/above the prior close.
+    entry: str = "at_time"
+    entry_at: time = time(9, 18)
     entry_deadline: time = time(11, 0)
     retrace_frac: float = 0.5
 
@@ -168,7 +171,7 @@ def run_day(day: pd.DataFrame, cfg: GapDownConfig, prev_close: float,
         res.status = "skipped:incomplete_session"
         return res
 
-    if cfg.entry not in ("open", "break_low", "retrace"):
+    if cfg.entry not in ("open", "break_low", "retrace", "at_time"):
         raise ValueError(f"unknown entry {cfg.entry!r}")
     if cfg.entry == "break_low" and cfg.confirm_minutes <= 0:
         raise ValueError("entry='break_low' needs confirm_minutes > 0")
@@ -217,6 +220,22 @@ def run_day(day: pd.DataFrame, cfg: GapDownConfig, prev_close: float,
         entry = min(float(after["open"].iloc[trig]), level)
         seen = pd.concat([window, after.iloc[:trig]])
         after = after.iloc[trig:]
+    elif cfg.entry == "at_time":
+        if fine is None or fine.empty:
+            res.status = "skipped:no_1min_data"
+            return res
+        ts_e = datetime.combine(d, cfg.entry_at)
+        fm = fine[(fine.index >= ts_e) & (fine.index < ts_e + bar)].sort_index()
+        if fm.empty:
+            res.status = "skipped:no_1min_data"
+            return res
+        entry_ts, entry = fm.index[0], float(fm["open"].iloc[0])
+        if entry >= prev_close:
+            res.status = "skipped:gap_filled"
+            return res
+        closed = (after.index + bar) <= entry_ts
+        seen = pd.concat([window, after[closed]])
+        after = after[~closed]
     else:
         entry = float(after["open"].iloc[0])
         seen = window
@@ -245,13 +264,26 @@ def run_day(day: pd.DataFrame, cfg: GapDownConfig, prev_close: float,
         res.status = "skipped:entry_above_stop"
         return res
 
-    tr = Trade(date=d, entry_time=after.index[0], entry=entry, stop=stop, gap_pct=gap, swing_time=swing_at,
+    tr = Trade(date=d, entry_time=entry_ts if cfg.entry == "at_time" else after.index[0], entry=entry,
+               stop=stop, gap_pct=gap, swing_time=swing_at,
                risk=stop - entry if np.isfinite(stop) else np.nan)
     if cfg.entry == "retrace":
         fills = lambda m: m["high"] >= entry  # noqa: E731
     else:
         fills = lambda m: m["low"] <= entry  # noqa: E731
     for k, (ts, row) in enumerate(after.iterrows()):
+        if k == 0 and cfg.entry == "at_time":
+            # entry bar: only the 1-min candles from the entry minute on count
+            sub = fine[(fine.index >= entry_ts) & (fine.index < ts + bar)]
+            hit = sub[sub["high"] >= stop]
+            if not hit.empty:
+                hts = hit.index[0]
+                _close(tr, hts, stop if hts == entry_ts else max(float(hit["open"].iloc[0]), stop), "stop", cfg)
+                break
+            if ts + bar >= exit_at:
+                _close(tr, ts, row["close"], "time", cfg)
+                break
+            continue
         if row["high"] >= stop:
             if k == 0 and cfg.entry != "open" and not _stopped_on_entry_bar(fine, ts, bar, fills, stop):
                 if ts + bar >= exit_at:

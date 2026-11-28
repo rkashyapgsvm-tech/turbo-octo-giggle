@@ -10,7 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from gapdown import GapDownConfig, backtest, run_day  # noqa: E402
 
 CFG = GapDownConfig(entry="open")  # most tests exercise the 09:15-open entry
-RETRACE = GapDownConfig()
+RETRACE = GapDownConfig(entry="retrace")
+AT918 = GapDownConfig()  # default: short at 09:18
 GU_BREAK = replace(CFG, gapup_entry="break", gapup_stop="prev_close")
 
 
@@ -246,3 +247,45 @@ def test_small_gap_up_no_retest_no_trade():
     down = [(99.35 - 0.05 * k, 99.4 - 0.05 * k, 99.2 - 0.05 * k, 99.25 - 0.05 * k, 500) for k in range(60)]
     r = run_day(make_day(GAPUP_OPEN + down), CFG, prev_close=100.0, history=gapup_history())
     assert r.trades == [] and r.status == "skipped:no_retest"
+
+
+def one_min(date, rows, start="09:15"):
+    return pd.DataFrame(rows, columns=["open", "high", "low", "close", "volume"],
+                        index=pd.date_range(f"{date} {start}", periods=len(rows), freq="1min"))
+
+
+def test_default_gap_down_entry_is_the_0918_one_minute_open():
+    drift = [(99.4 - 0.05 * k, 99.5 - 0.05 * k, 99.3 - 0.05 * k, 99.35 - 0.05 * k, 500) for k in range(60)]
+    day = make_day(OPEN_RANGE + drift)
+    # 09:15-09:19: the 09:15 5-min high (100.8) prints at 09:16, before entry
+    fine = one_min("2026-01-06", [(100.0, 100.2, 99.9, 100.1, 1), (100.1, 100.8, 100.0, 100.5, 1),
+                                  (100.5, 100.6, 99.9, 100.0, 1), (99.9, 100.0, 99.6, 99.7, 1),
+                                  (99.7, 99.9, 99.6, 99.8, 1)])
+    r = run_day(day, AT918, prev_close=102.0, history=prior_session(), fine=fine)
+    (t,) = r.trades
+    assert t.entry == 99.9 and t.entry_time.strftime("%H:%M") == "09:18"
+    assert np.isclose(t.stop, 103.0 * 1.0005)
+    assert t.reason == "time" and t.pct > 0
+
+
+def test_0918_entry_stop_inside_the_entry_bar_uses_minutes_after_entry():
+    day = make_day(OPEN_RANGE)
+    fine = one_min("2026-01-06", [(100.0, 100.2, 99.9, 100.1, 1), (100.1, 100.3, 100.0, 100.2, 1),
+                                  (100.2, 100.3, 99.9, 100.0, 1), (99.9, 100.0, 99.8, 99.9, 1),
+                                  (99.9, 103.2, 99.9, 103.1, 1)])  # 09:19 spikes through the stop
+    r = run_day(day, AT918, prev_close=102.0, history=prior_session(), fine=fine)
+    (t,) = r.trades
+    assert t.reason == "stop" and t.exit_time.strftime("%H:%M") == "09:19"
+
+
+def test_0918_entry_skipped_when_gap_filled_by_then():
+    day = make_day(OPEN_RANGE)
+    fine = one_min("2026-01-06", [(100.0, 101.0, 99.9, 100.9, 1), (100.9, 101.8, 100.8, 101.7, 1),
+                                  (101.7, 102.3, 101.6, 102.2, 1), (102.2, 102.4, 102.0, 102.1, 1)])
+    r = run_day(day, AT918, prev_close=102.0, history=prior_session(), fine=fine)
+    assert r.trades == [] and r.status == "skipped:gap_filled"
+
+
+def test_0918_entry_needs_one_minute_data():
+    r = run_day(make_day(OPEN_RANGE), AT918, prev_close=102.0, history=prior_session())
+    assert r.trades == [] and r.status == "skipped:no_1min_data"

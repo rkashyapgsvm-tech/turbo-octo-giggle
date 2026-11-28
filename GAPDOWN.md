@@ -9,7 +9,7 @@ Defaults assume NSE/BSE 5-minute candles, session 09:15–15:30 IST.
 | Item | Rule (default) | Parameter |
 |---|---|---|
 | Gap-down day | **Any** open below the previous session's close | `min_gap_pct` (0), `max_gap_pct` |
-| Entry | **Sell the bounce**: a sell limit halfway back up the gap, `open + 0.5 × (previous close − open)`, filled when price reaches it before **11:00**. No bounce by 11:00 → no trade. Alternatives: short at the 09:15 open (`open`), or on a break below the first candles' low (`break_low`) | `entry`, `retrace_frac`, `entry_deadline`, `confirm_minutes` |
+| Entry | Short at **09:18**: the open of the 09:18 1-minute candle (needs 1-minute data). Skip the day if price is back at or above the previous close by then. Alternatives: sell the bounce halfway back up the gap by 11:00 (`retrace`), the 09:15 open (`open`), a break of the first candles' low (`break_low`) | `entry`, `entry_at`, `retrace_frac`, `entry_deadline` |
 | Stop | **Previous swing high** + 0.05 %: the most recent 5-min pivot high (high above the 2 candles each side) formed before 09:15 that is above the entry price, searched over the last 5 sessions. No such swing high → no trade. Alternatives: the gap fills (`prev_close`), a fixed % above entry (`pct`), or none | `stop`, `swing_bars`, `swing_lookback_days`, `stop_buffer_pct`, `stop_pct` |
 | Target | None | |
 | Exit | **Hold till 15:15**: close of the 15:10 candle, unless stopped first | `exit_time` |
@@ -34,11 +34,10 @@ day if the gap has already filled, and shorts at the 09:30 open. Only in
 this mode can the stop be the high of the waiting window (`stop="range_high"`);
 at the open that high isn't known yet, so it is refused.
 
-Why sell the bounce: on Nifty/Sensex 5-min data (Sep–Nov 2026), entries that
-waited for weakness (a red first candle, a break of the opening low) did
-worse than shorting at the open, while entries that waited for a bounce did
-better. The sample is small (8–13 trades per index); treat it as a lead,
-not a proven edge.
+Entry history (gap-down trades only, 28 Sep – 27 Nov 2026, 1-min fills):
+09:15 open: Nifty +0.69 %, Sensex +0.53 %, Bank Nifty −3.82 %; bounce 50 % by
+11:00: +0.40 %, +1.47 %, −3.53 %; 09:18 (current): −0.59 %, −1.06 %, −2.88 %.
+09:18 was chosen by the user, not by these results.
 
 If the stop is touched on the entry candle itself, the backtest assumes the
 stop was hit (conservative), unless 1-minute candles are given
@@ -55,27 +54,29 @@ python scripts/backtest_gapdown.py data/NIFTY50.csv --retrace 0.75 --deadline 12
 
 Backtests aren't a guarantee of live results.
 
-## Status: rules frozen (27 Nov 2026)
+## Status: rules frozen (27 Nov 2026, re-frozen 28 Nov with the 09:18 entry)
 
-The defaults in `GapDownConfig` are frozen as of commit `fa82076`. Don't
-tune them further on the data below; judge them only on sessions after
-27 Nov 2026.
+The values in `gapdown/frozen.py` are frozen. The 09:18 entry replaced the
+bounce entry on 28 Nov, before any forward session had been scored, so the
+forward test still starts with sessions after 27 Nov 2026. Don't tune the
+rules on the data below.
 
-Results so far (5-min signals, 1-min fills, costs included, 28 Sep – 27 Nov 2026):
+Results before the freeze (both setups, 5-min signals, 1-min fills, costs
+included, 28 Sep – 27 Nov 2026):
 
-| Index | Used to set the rules? | Trades | Win rate | Total |
-|---|---|---|---|---|
-| Nifty 50 | Yes | 19 | 42 % | +1.91 % |
-| Sensex | Yes | 14 | 50 % | +1.93 % |
-| Bank Nifty | **No (out of sample)** | 20 | 10 % | **−4.58 %** |
+| Index | Trades | Win rate | Total |
+|---|---|---|---|
+| Nifty 50 | 19 | 42 % | +0.92 % |
+| Sensex | 16 | 38 % | −0.60 % |
+| Bank Nifty | 17 | 18 % | −3.92 % |
 
-The out-of-sample loss on Bank Nifty, in a period when it rose about 15 %,
-means the Nifty/Sensex gains are not evidence of an edge yet.
-
+With the previous bounce entry these were +1.91 %, +1.93 % and −4.58 %.
+None of this is evidence of an edge.
 ### Forward test
 
 `forward/RESULTS.md` tracks the frozen rules (`gapdown/frozen.py`) on
 sessions after 27 Nov 2026 only. A weekly scheduled task fetches new Nifty,
 Sensex and Bank Nifty candles from Groww, merges them into `forward/data/`
 (`scripts/forward_ingest.py`), so history builds up past Groww's ~90-day
-window, then runs `scripts/forward_test.py` and commits the update.
+window, then runs `scripts/forward_test.py` and commits the update. The 09:18
+entry needs 1-minute candles for every forward session.

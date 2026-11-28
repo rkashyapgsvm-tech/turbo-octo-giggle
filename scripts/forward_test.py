@@ -74,8 +74,8 @@ def main() -> None:
     md += ["", "By setup:", "", "| Setup | Trades | Win rate | Total | Avg/trade | Max drawdown |", "|---|---|---|---|---|---|"]
     for setup in ("gap_down", "gap_up"):
         md.append(line(setup, trades[trades["setup"] == setup] if not trades.empty else None))
-    md += ["", "Baseline before the freeze (28 Sep – 27 Nov): Nifty +1.91 % (19 trades), "
-           "Sensex +1.93 % (14), Bank Nifty −4.58 % (20, out of sample).",
+    md += ["", "Baseline before the freeze (28 Sep – 27 Nov, 09:18 entry): Nifty +0.92 % (19 trades), "
+           "Sensex −0.60 % (16), Bank Nifty −3.92 % (17).",
            "", "Data coverage since the freeze:", "", "| Index | Sessions | Range | Sessions missing 1-min |", "|---|---|---|---|"]
     md += coverage
     md += ["", "Every trade: `forward/trades.csv`."]
