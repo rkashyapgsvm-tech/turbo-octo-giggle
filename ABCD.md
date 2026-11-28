@@ -133,26 +133,36 @@ but confirms C later, which raises the entry and cuts the reward to D. Tune
 it, along with `min_rr`, on your own data, and check the result on a period
 you did not tune on.
 
-## 8. Forward test
+## 8. Out-of-sample results, and the forward test
 
-The parameters above were frozen on 27 Nov 2026 in `forward/config.json`, and
-the strategy is run on every session from **30 Nov 2026** on, for Reliance,
-HDFC Bank, ICICI Bank, Infosys, TCS and SBI. None of these sessions were used
-to choose the parameters. A scheduled task fetches each day's Groww 5-minute
-candles after the close and commits them along with the results:
+**Stocks, out of sample (FYERS, 1 Dec 2025 – 28 Aug 2026, same six stocks):**
+the current defaults lost **−182R over 801 trades** (avg −0.23R, profit factor
+0.62), in every month and on every stock, and −38R even before costs. The
++40.5R in section 6 did not hold up.
 
-- `forward/REPORT.md`: running results against the in-sample numbers, with a
+**NIFTY and SENSEX (FYERS, 1 Dec 2025 – 27 Nov 2026, 244 sessions):** the
+current defaults took 263 trades, win rate 38%, avg −0.257R, **−67.7R**,
+profit factor 0.61. Before costs it is roughly break-even (NIFTY −7.6R,
+SENSEX +7.0R over Dec–Aug). Results are in R on index points with 0.03 %
+cost per side; option P&L would differ.
+
+**Forward test.** The parameters are frozen in `forward/config.json` and run on
+every NIFTY 50 and SENSEX session from **30 Nov 2026** on, using FYERS 5-minute
+candles (`NSE:NIFTY50-INDEX`, `BSE:SENSEX-INDEX`). A scheduled task fetches each
+day's candles after the close and commits them with the results:
+
+- `forward/REPORT.md`: running results against the backtest above, with a
   verdict that stays "too early" until there are 100 trades
 - `forward/ledger.csv`: every forward trade
 - `forward/candles/<SYMBOL>.csv`: the raw candles, so any result can be rebuilt
 
 ```bash
-python scripts/forward_abcd.py status                         # sessions stored so far
-python scripts/forward_abcd.py ingest --symbol TCS file.json  # add candles by hand
-python scripts/forward_abcd.py run                            # rebuild ledger + report
+python scripts/forward_abcd.py status                            # sessions stored so far
+python scripts/forward_abcd.py ingest --symbol NIFTY fyers.json  # add candles by hand
+python scripts/forward_abcd.py run                               # rebuild ledger + report
 ```
 
-The forward test always uses the frozen parameters, even if the defaults in
-`abcd/config.py` change. If the strategy code changes, the report shows a
-warning. At about 4–5 trades a day across the six stocks, 100 trades takes
-roughly a month.
+Pre-open candles (before 09:15) are dropped on ingest. The forward test always
+uses the frozen parameters, even if the defaults in `abcd/config.py` change; if
+the strategy code changes, the report shows a warning. At about 1 trade per
+index per day, 100 trades takes roughly 2–3 months.

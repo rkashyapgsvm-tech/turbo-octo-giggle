@@ -14,14 +14,20 @@ from .strategy import daily_context, run_day
 
 def load_csv(path: str) -> pd.DataFrame:
     """Load candles from a CSV (timestamp column as ISO string or epoch s/ms,
-    plus OHLCV) or from a Groww-style JSON file ({"result": {"candles": [...]}},
-    {"candles": [...]}, or a bare list of candle objects)."""
-    if str(path).lower().endswith(".json"):
+    plus OHLCV), a Groww-style JSON file ({"result": {"candles": [...]}},
+    {"candles": [...]}, or a bare list of candle objects), or a FYERS
+    get_chart_data response ({"s": "ok", "candles": [[epoch, o, h, l, c, v], ...]})."""
+    with open(path) as f:
+        head = f.read(64).lstrip()
+    if str(path).lower().endswith(".json") or head[:1] in ("{", "["):  # tool results are saved as .txt
         with open(path) as f:
             raw = json.load(f)
         if isinstance(raw, dict):
             raw = raw.get("result", raw).get("candles", raw)
-        df = pd.DataFrame(raw)
+        if raw and isinstance(raw[0], list):  # FYERS: [[epoch_s, o, h, l, c, v], ...]
+            df = pd.DataFrame(raw, columns=["timestamp", "open", "high", "low", "close", "volume"])
+        else:
+            df = pd.DataFrame(raw)
     else:
         df = pd.read_csv(path)
     df.columns = [c.strip().lower() for c in df.columns]

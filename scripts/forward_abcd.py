@@ -7,7 +7,7 @@ is fingerprinted too, and the report warns if it has changed since the freeze.
 
     python scripts/forward_abcd.py init --start 2026-11-30      # once
     python scripts/forward_abcd.py status                       # what to fetch next
-    python scripts/forward_abcd.py ingest --symbol TCS groww.json [more.json ...]
+    python scripts/forward_abcd.py ingest --symbol NIFTY fyers.json [more.json ...]
     python scripts/forward_abcd.py run                          # ledger + REPORT.md
 
 Candles live in forward/candles/<SYMBOL>.csv and are committed, so every
@@ -36,9 +36,12 @@ from abcd import ABCDConfig, load_csv, run_day, summarize  # noqa: E402
 FWD = Path(os.environ.get("ABCD_FORWARD_DIR", ROOT / "forward"))  # override for dry runs
 CANDLES = FWD / "candles"
 CONFIG = FWD / "config.json"
-SYMBOLS = ["RELIANCE", "HDFCBANK", "ICICIBANK", "INFY", "TCS", "SBIN"]
-# In-sample result the forward test is checked against (ABCD.md section 6).
-IN_SAMPLE = {"period": "2026-08-31 to 2026-11-27", "trades": 265, "win_rate": 0.457, "avg_r": 0.153}
+SYMBOLS = ["NIFTY", "SENSEX"]  # FYERS: NSE:NIFTY50-INDEX, BSE:SENSEX-INDEX
+# Backtest result the forward test is checked against: the frozen parameters on
+# FYERS 5-minute data for both indices (ABCD.md section 8).
+IN_SAMPLE = {"period": "2025-12-01 to 2026-11-27 (FYERS)", "trades": 263, "win_rate": 0.376, "avg_r": -0.257,
+             "profit_factor": 0.61, "max_drawdown_r": 73.7, "max_losing_streak": 12}
+SESSION_END = time(15, 30)  # candles at or after this (and before the open) are dropped
 MIN_TRADES_FOR_VERDICT = 100
 
 
@@ -114,14 +117,15 @@ def cmd_init(args):
 
 
 def cmd_ingest(args):
-    _, meta = load_frozen()
+    cfg, meta = load_frozen()
     start = pd.Timestamp(meta["start"])
     sym = args.symbol.upper()
     if sym not in meta["symbols"]:
         sys.exit(f"{sym} is not in the forward test ({', '.join(meta['symbols'])})")
     old = stored(sym)
     new = pd.concat([load_csv(f) for f in args.files])
-    new = new[new.index >= start]
+    tod = new.index.time
+    new = new[(new.index >= start) & (tod >= cfg.session_open) & (tod < SESSION_END)]  # drop pre-open bars
     merged = pd.concat([old, new])
     merged = merged[~merged.index.duplicated(keep="last")].sort_index()
     CANDLES.mkdir(parents=True, exist_ok=True)
@@ -174,9 +178,9 @@ def cmd_run(args):
 def build_report(ledger: pd.DataFrame, sessions: dict, meta: dict) -> str:
     n_sess = max(sessions.values()) if sessions else 0
     ins = meta["in_sample"]
-    L = [f"# ABCD forward test\n",
+    L = [f"# ABCD forward test: {' + '.join(meta['symbols'])}\n",
          f"Frozen parameters from `forward/config.json`, applied to sessions from **{meta['start']}** on. "
-         f"In-sample reference ({ins['period']}): {ins['trades']} trades, win rate {ins['win_rate']:.0%}, "
+         f"Backtest reference ({ins['period']}): {ins['trades']} trades, win rate {ins['win_rate']:.0%}, "
          f"avg {ins['avg_r']:+.3f}R per trade.\n"]
     if code_fingerprint() != meta["code_fingerprint"]:
         L.append("> **Warning:** `abcd/strategy.py` or `abcd/config.py` changed after the freeze. "
@@ -194,15 +198,15 @@ def build_report(ledger: pd.DataFrame, sessions: dict, meta: dict) -> str:
     se = r.std(ddof=1) / math.sqrt(n) if n > 1 else float("nan")
     lo, hi = r.mean() - 1.96 * se, r.mean() + 1.96 * se
     L += ["## Results\n",
-          "| | Forward | In-sample |", "|---|---|---|",
+          "| | Forward | Backtest |", "|---|---|---|",
           f"| Trades | {n} | {ins['trades']} |",
           f"| Win rate | {s['win_rate']:.1%} | {ins['win_rate']:.1%} |",
           f"| Avg R per trade | {s['avg_r']:+.3f} | {ins['avg_r']:+.3f} |",
           f"| 95% range for avg R | {lo:+.3f} to {hi:+.3f} | |",
           f"| Total R | {s['total_r']:+.2f} | |",
-          f"| Profit factor | {s['profit_factor']} | 1.34 |",
-          f"| Max drawdown | {s['max_drawdown_r']}R | 14.0R |",
-          f"| Max losing streak | {s['max_losing_streak']} | 8 |", ""]
+          f"| Profit factor | {s['profit_factor']} | {ins.get('profit_factor', '')} |",
+          f"| Max drawdown | {s['max_drawdown_r']}R | {ins.get('max_drawdown_r', '')}R |",
+          f"| Max losing streak | {s['max_losing_streak']} | {ins.get('max_losing_streak', '')} |", ""]
     L.append("## Verdict so far\n")
     if n < MIN_TRADES_FOR_VERDICT:
         L.append(f"Too early: {n} of {MIN_TRADES_FOR_VERDICT} trades. Don't change parameters or draw "
@@ -212,9 +216,11 @@ def build_report(ledger: pd.DataFrame, sessions: dict, meta: dict) -> str:
     elif lo > 0:
         L.append("Positive so far: the whole 95% range for avg R is above zero.\n")
     elif lo <= ins["avg_r"] <= hi:
-        L.append("Consistent with the in-sample result, but zero is also inside the range: not yet proven.\n")
+        L.append("Not clearly different from the backtest, and zero is also inside the range: no edge shown.\n")
+    elif lo > ins["avg_r"]:
+        L.append("Better than the backtest, but not clearly different from zero.\n")
     else:
-        L.append("Weaker than in-sample, and not clearly different from zero.\n")
+        L.append("Worse than the backtest, and not clearly different from zero.\n")
 
     by = ledger.groupby("symbol")["r_multiple"].agg(trades="count", total_r="sum", avg_r="mean")
     by["win_rate"] = ledger.groupby("symbol")["r_multiple"].apply(lambda x: (x > 0).mean())
@@ -242,7 +248,7 @@ def main():
     p.set_defaults(fn=cmd_init)
     p = sub.add_parser("ingest")
     p.add_argument("--symbol", required=True)
-    p.add_argument("files", nargs="+", help="Groww candle JSON (as saved by the fetch tool) or CSV")
+    p.add_argument("files", nargs="+", help="FYERS get_chart_data or Groww candle JSON (as saved by the fetch tool), or CSV")
     p.set_defaults(fn=cmd_ingest)
     sub.add_parser("status").set_defaults(fn=cmd_status)
     sub.add_parser("run").set_defaults(fn=cmd_run)

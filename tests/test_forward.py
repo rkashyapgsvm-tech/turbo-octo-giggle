@@ -37,9 +37,9 @@ def test_forward_flow_freezes_params_and_only_counts_complete_sessions_after_sta
     partial = partial[partial.index.time <= pd.Timestamp("12:00").time()]  # session still in progress
     f = tmp_path / "c.json"
     groww_json(f, pd.concat([before, full, partial]))
-    r = fwd(out, "ingest", "--symbol", "TCS", str(f))
+    r = fwd(out, "ingest", "--symbol", "NIFTY", str(f))
     assert r.returncode == 0, r.stderr
-    stored = pd.read_csv(out / "candles" / "TCS.csv")
+    stored = pd.read_csv(out / "candles" / "NIFTY.csv")
     assert stored["timestamp"].min().startswith("2026-12-01")
     r = fwd(out, "run")
     assert r.returncode == 0, r.stderr
@@ -72,3 +72,23 @@ def test_frozen_params_survive_default_changes(tmp_path):
     from abcd import ABCDConfig
 
     assert restored == ABCDConfig()
+
+
+def test_ingest_reads_fyers_format_and_drops_pre_open_bars(tmp_path):
+    out = tmp_path / "fyers"
+    fwd(out, "init", "--start", "2026-12-01")
+    day = abcd_day("2026-12-01")
+    pre = pd.DataFrame([[100.0, 100.1, 99.9, 100.0, 5]], columns=day.columns,
+                       index=[pd.Timestamp("2026-12-01 09:10")])
+    day = pd.concat([pre, day])
+    ist = day.index.tz_localize("Asia/Kolkata")
+    rows = [[int(t.timestamp()), *r] for t, r in zip(ist, day.itertuples(index=False))]
+    f = tmp_path / "fyers-tool-result.txt"  # how the fetch tool saves large results
+    f.write_text(json.dumps({"s": "ok", "candles": rows}))
+    r = fwd(out, "ingest", "--symbol", "SENSEX", str(f))
+    assert r.returncode == 0, r.stderr
+    stored = pd.read_csv(out / "candles" / "SENSEX.csv")
+    assert stored["timestamp"].iloc[0] == "2026-12-01T09:15:00" and len(stored) == 75
+    assert fwd(out, "ingest", "--symbol", "RELIANCE", str(f)).returncode != 0  # not in the test
+    fwd(out, "run")
+    assert list(pd.read_csv(out / "ledger.csv")["reason"]) == ["target"]
