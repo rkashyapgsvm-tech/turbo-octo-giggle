@@ -278,21 +278,20 @@ def test_0918_entry_stop_inside_the_entry_bar_uses_minutes_after_entry():
     assert t.reason == "stop" and t.exit_time.strftime("%H:%M") == "09:19"
 
 
-def test_0918_entry_includes_days_whose_gap_filled_by_then():
+def test_0918_entry_can_include_days_whose_gap_filled_by_then():
     day = make_day(OPEN_RANGE)
     fine = one_min("2026-01-06", [(100.0, 101.0, 99.9, 100.9, 1), (100.9, 101.8, 100.8, 101.7, 1),
                                   (101.7, 102.3, 101.6, 102.2, 1), (102.2, 102.4, 102.0, 102.1, 1)])
-    r = run_day(day, AT918, prev_close=102.0, history=prior_session(), fine=fine)
+    r = run_day(day, replace(AT918, entry_at_skip_filled=False), prev_close=102.0, history=prior_session(), fine=fine)
     (t,) = r.trades
     assert t.entry == 102.1 and np.isclose(t.stop, 103.0 * 1.0005)
 
 
-def test_0918_entry_can_still_skip_filled_gaps_when_asked():
+def test_0918_entry_skips_filled_gaps_by_default():
     day = make_day(OPEN_RANGE)
     fine = one_min("2026-01-06", [(100.0, 101.0, 99.9, 100.9, 1), (100.9, 101.8, 100.8, 101.7, 1),
                                   (101.7, 102.3, 101.6, 102.2, 1), (102.2, 102.4, 102.0, 102.1, 1)])
-    cfg = replace(AT918, entry_at_skip_filled=True)
-    r = run_day(day, cfg, prev_close=102.0, history=prior_session(), fine=fine)
+    r = run_day(day, AT918, prev_close=102.0, history=prior_session(), fine=fine)
     assert r.trades == [] and r.status == "skipped:gap_filled"
 
 

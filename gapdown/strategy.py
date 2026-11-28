@@ -40,7 +40,7 @@ class GapDownConfig:
     entry: str = "at_time"
     entry_at: time = time(9, 18)
     entry_at_price: str = "close"
-    entry_at_skip_filled: bool = False
+    entry_at_skip_filled: bool = True
     entry_deadline: time = time(11, 0)
     retrace_frac: float = 0.5
 

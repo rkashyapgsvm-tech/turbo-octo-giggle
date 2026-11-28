@@ -1,6 +1,6 @@
 # Gap-Down Hold — forward test
 
-Frozen rules (`gapdown/frozen.py`), sessions **after 27 Nov 2026** only. 5-min signals, 1-min fills where available, 0.03 % cost per side. Updated 2026-11-28 10:39.
+Frozen rules (`gapdown/frozen.py`), sessions **after 27 Nov 2026** only. 5-min signals, 1-min fills where available, 0.03 % cost per side. Updated 2026-11-28 10:42.
 
 | Index | Trades | Win rate | Total | Avg/trade | Max drawdown |
 |---|---|---|---|---|---|
@@ -16,7 +16,7 @@ By setup:
 | gap_down | 0 | – | – | – | – |
 | gap_up | 0 | – | – | – | – |
 
-Baseline before the freeze (28 Sep – 27 Nov, 09:18-close entry): Nifty +1.42 % (23 trades), Sensex −0.86 % (17), Bank Nifty −4.88 % (22).
+Baseline before the freeze (28 Sep – 27 Nov, 09:18-close entry, filled gaps skipped): Nifty +1.94 % (20 trades), Sensex −0.61 % (16), Bank Nifty −3.82 % (17).
 
 Data coverage since the freeze:
 
