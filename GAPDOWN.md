@@ -9,7 +9,7 @@ Defaults assume NSE/BSE 5-minute candles, session 09:15–15:30 IST.
 | Item | Rule (default) | Parameter |
 |---|---|---|
 | Gap-down day | **Any** open below the previous session's close | `min_gap_pct` (0), `max_gap_pct` |
-| Entry | Short at **09:18**: the open of the 09:18 1-minute candle (needs 1-minute data). Skip the day if price is back at or above the previous close by then. Alternatives: sell the bounce halfway back up the gap by 11:00 (`retrace`), the 09:15 open (`open`), a break of the first candles' low (`break_low`) | `entry`, `entry_at`, `retrace_frac`, `entry_deadline` |
+| Entry | Short at the **close of the 09:18 1-minute candle** (needs 1-minute data), including days where the gap has already filled by then. The stop is watched from 09:19. Alternatives: the 09:18 open (`entry_at_price="open"`), skip filled gaps (`entry_at_skip_filled=True`), sell the bounce halfway back up the gap by 11:00 (`retrace`), the 09:15 open (`open`), a break of the first candles' low (`break_low`) | `entry`, `entry_at`, `entry_at_price`, `entry_at_skip_filled` |
 | Stop | **Previous swing high** + 0.05 %: the most recent 5-min pivot high (high above the 2 candles each side) formed before 09:15 that is above the entry price, searched over the last 5 sessions. No such swing high → no trade. Alternatives: the gap fills (`prev_close`), a fixed % above entry (`pct`), or none | `stop`, `swing_bars`, `swing_lookback_days`, `stop_buffer_pct`, `stop_pct` |
 | Target | None | |
 | Exit | **Hold till 15:15**: close of the 15:10 candle, unless stopped first | `exit_time` |
@@ -37,7 +37,10 @@ at the open that high isn't known yet, so it is refused.
 Entry history (gap-down trades only, 28 Sep – 27 Nov 2026, 1-min fills):
 09:15 open: Nifty +0.69 %, Sensex +0.53 %, Bank Nifty −3.82 %; bounce 50 % by
 11:00: +0.40 %, +1.47 %, −3.53 %; 09:18 (current): −0.59 %, −1.06 %, −2.88 %.
-09:18 was chosen by the user, not by these results.
+09:18 open, filled gaps skipped: −0.59 %, −1.06 %, −2.88 %; 09:18 close, filled
+gaps included (current): −0.09 %, −1.31 %, −3.84 %. The 9 filled-gap trades
+all lost (−1.82 % together). These entries were chosen by the user, not by
+these results.
 
 If the stop is touched on the entry candle itself, the backtest assumes the
 stop was hit (conservative), unless 1-minute candles are given
@@ -54,10 +57,10 @@ python scripts/backtest_gapdown.py data/NIFTY50.csv --retrace 0.75 --deadline 12
 
 Backtests aren't a guarantee of live results.
 
-## Status: rules frozen (27 Nov 2026, re-frozen 28 Nov with the 09:18 entry)
+## Status: rules frozen (27 Nov 2026, re-frozen 28 Nov with the 09:18-close entry)
 
-The values in `gapdown/frozen.py` are frozen. The 09:18 entry replaced the
-bounce entry on 28 Nov, before any forward session had been scored, so the
+The values in `gapdown/frozen.py` are frozen. The 09:18-close entry replaced
+the bounce entry on 28 Nov, before any forward session had been scored, so the
 forward test still starts with sessions after 27 Nov 2026. Don't tune the
 rules on the data below.
 
@@ -66,9 +69,9 @@ included, 28 Sep – 27 Nov 2026):
 
 | Index | Trades | Win rate | Total |
 |---|---|---|---|
-| Nifty 50 | 19 | 42 % | +0.92 % |
-| Sensex | 16 | 38 % | −0.60 % |
-| Bank Nifty | 17 | 18 % | −3.92 % |
+| Nifty 50 | 23 | 35 % | +1.42 % |
+| Sensex | 17 | 29 % | −0.86 % |
+| Bank Nifty | 22 | 14 % | −4.88 % |
 
 With the previous bounce entry these were +1.91 %, +1.93 % and −4.58 %.
 None of this is evidence of an edge.

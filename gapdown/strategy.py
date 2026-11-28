@@ -34,10 +34,13 @@ class GapDownConfig:
     # entry="retrace": sell limit at day_open + retrace_frac x gap (a bounce
     #   back toward the prior close), filled when a bar's high reaches it, up
     #   to `entry_deadline`; no fill = no trade. Works with confirm_minutes=0.
-    # entry="at_time": short at the open of the 1-min candle at `entry_at`
-    #   (needs 1-min data); skipped if price is back at/above the prior close.
+    # entry="at_time": short at the 1-min candle at `entry_at` (needs 1-min
+    #   data), at its close (default) or open. With entry_at_skip_filled,
+    #   skip the day if price is back at/above the prior close by then.
     entry: str = "at_time"
     entry_at: time = time(9, 18)
+    entry_at_price: str = "close"
+    entry_at_skip_filled: bool = False
     entry_deadline: time = time(11, 0)
     retrace_frac: float = 0.5
 
@@ -229,11 +232,15 @@ def run_day(day: pd.DataFrame, cfg: GapDownConfig, prev_close: float,
         if fm.empty:
             res.status = "skipped:no_1min_data"
             return res
-        entry_ts, entry = fm.index[0], float(fm["open"].iloc[0])
-        if entry >= prev_close:
+        if cfg.entry_at_price not in ("open", "close"):
+            raise ValueError(f"unknown entry_at_price {cfg.entry_at_price!r}")
+        entry_ts, entry = fm.index[0], float(fm[cfg.entry_at_price].iloc[0])
+        # first minute whose price action comes after the fill
+        watch_from = entry_ts + timedelta(minutes=1) if cfg.entry_at_price == "close" else entry_ts
+        if cfg.entry_at_skip_filled and entry >= prev_close:
             res.status = "skipped:gap_filled"
             return res
-        closed = (after.index + bar) <= entry_ts
+        closed = (after.index + bar) <= watch_from
         seen = pd.concat([window, after[closed]])
         after = after[~closed]
     else:
@@ -274,11 +281,12 @@ def run_day(day: pd.DataFrame, cfg: GapDownConfig, prev_close: float,
     for k, (ts, row) in enumerate(after.iterrows()):
         if k == 0 and cfg.entry == "at_time":
             # entry bar: only the 1-min candles from the entry minute on count
-            sub = fine[(fine.index >= entry_ts) & (fine.index < ts + bar)]
+            sub = fine[(fine.index >= watch_from) & (fine.index < ts + bar)]
             hit = sub[sub["high"] >= stop]
             if not hit.empty:
                 hts = hit.index[0]
-                _close(tr, hts, stop if hts == entry_ts else max(float(hit["open"].iloc[0]), stop), "stop", cfg)
+                px = stop if (hts == entry_ts and cfg.entry_at_price == "open") else max(float(hit["open"].iloc[0]), stop)
+                _close(tr, hts, px, "stop", cfg)
                 break
             if ts + bar >= exit_at:
                 _close(tr, ts, row["close"], "time", cfg)

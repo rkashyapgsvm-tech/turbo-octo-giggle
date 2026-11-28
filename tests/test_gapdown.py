@@ -263,7 +263,7 @@ def test_default_gap_down_entry_is_the_0918_one_minute_open():
                                   (99.7, 99.9, 99.6, 99.8, 1)])
     r = run_day(day, AT918, prev_close=102.0, history=prior_session(), fine=fine)
     (t,) = r.trades
-    assert t.entry == 99.9 and t.entry_time.strftime("%H:%M") == "09:18"
+    assert t.entry == 99.7 and t.entry_time.strftime("%H:%M") == "09:18"  # 09:18 close
     assert np.isclose(t.stop, 103.0 * 1.0005)
     assert t.reason == "time" and t.pct > 0
 
@@ -278,12 +278,31 @@ def test_0918_entry_stop_inside_the_entry_bar_uses_minutes_after_entry():
     assert t.reason == "stop" and t.exit_time.strftime("%H:%M") == "09:19"
 
 
-def test_0918_entry_skipped_when_gap_filled_by_then():
+def test_0918_entry_includes_days_whose_gap_filled_by_then():
     day = make_day(OPEN_RANGE)
     fine = one_min("2026-01-06", [(100.0, 101.0, 99.9, 100.9, 1), (100.9, 101.8, 100.8, 101.7, 1),
                                   (101.7, 102.3, 101.6, 102.2, 1), (102.2, 102.4, 102.0, 102.1, 1)])
     r = run_day(day, AT918, prev_close=102.0, history=prior_session(), fine=fine)
+    (t,) = r.trades
+    assert t.entry == 102.1 and np.isclose(t.stop, 103.0 * 1.0005)
+
+
+def test_0918_entry_can_still_skip_filled_gaps_when_asked():
+    day = make_day(OPEN_RANGE)
+    fine = one_min("2026-01-06", [(100.0, 101.0, 99.9, 100.9, 1), (100.9, 101.8, 100.8, 101.7, 1),
+                                  (101.7, 102.3, 101.6, 102.2, 1), (102.2, 102.4, 102.0, 102.1, 1)])
+    cfg = replace(AT918, entry_at_skip_filled=True)
+    r = run_day(day, cfg, prev_close=102.0, history=prior_session(), fine=fine)
     assert r.trades == [] and r.status == "skipped:gap_filled"
+
+
+def test_0918_close_entry_ignores_the_0918_candle_high_for_the_stop():
+    day = make_day(OPEN_RANGE)
+    fine = one_min("2026-01-06", [(100.0, 100.2, 99.9, 100.1, 1), (100.1, 100.3, 100.0, 100.2, 1),
+                                  (100.2, 100.3, 99.9, 100.0, 1), (99.9, 103.5, 99.8, 99.9, 1),  # 09:18 spike before the close
+                                  (99.9, 100.0, 99.8, 99.9, 1)])
+    r = run_day(day, AT918, prev_close=102.0, history=prior_session(), fine=fine)
+    assert r.trades[0].reason == "time"
 
 
 def test_0918_entry_needs_one_minute_data():
