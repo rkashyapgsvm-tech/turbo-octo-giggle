@@ -92,3 +92,43 @@ def test_ingest_reads_fyers_format_and_drops_pre_open_bars(tmp_path):
     assert fwd(out, "ingest", "--symbol", "RELIANCE", str(f)).returncode != 0  # not in the test
     fwd(out, "run")
     assert list(pd.read_csv(out / "ledger.csv")["reason"]) == ["target"]
+
+
+ORB_SCRIPT = ROOT / "scripts" / "forward_orb.py"
+
+
+def orb_fwd(tmp, *args):
+    env = {**os.environ, "ABCD_FORWARD_DIR": str(tmp / "fwd"), "ORB_FORWARD_DIR": str(tmp / "orb")}
+    return subprocess.run([sys.executable, str(ORB_SCRIPT), *args], env=env, capture_output=True, text=True)
+
+
+def test_orb_forward_uses_shared_candles_and_seeded_atr(tmp_path):
+    # 20 quiet seed sessions before the start, then one forward session with a clean breakout
+    seed_days = pd.bdate_range("2026-11-02", periods=20)
+    seed = pd.concat([make_day(path_bars(QUIET * 4, [1000] * 40), date=d.strftime("%Y-%m-%d")) for d in seed_days])
+    seed_file = tmp_path / "seed.json"
+    groww_json(seed_file, seed)
+    assert orb_fwd(tmp_path, "init", "--start", "2026-12-01", "--seed", f"NIFTY={seed_file}").returncode != 0  # SENSEX missing
+    r = orb_fwd(tmp_path, "init", "--start", "2026-12-01", "--seed", f"NIFTY={seed_file}", "--seed", f"SENSEX={seed_file}")
+    assert r.returncode == 0, r.stderr
+    assert json.loads((tmp_path / "orb" / "config.json").read_text())["params"]["min_volume_mult"] == 0.0
+    fwd(tmp_path / "fwd", "init", "--start", "2026-12-01")
+    f = tmp_path / "c.json"
+    groww_json(f, abcd_day("2026-12-01"))
+    fwd(tmp_path / "fwd", "ingest", "--symbol", "NIFTY", str(f))
+    r = orb_fwd(tmp_path, "run")
+    assert r.returncode == 0, r.stderr
+    report = (tmp_path / "orb" / "REPORT.md").read_text()
+    assert "Confirmed ORB forward test" in report and "NIFTY 1" in report and "Warning" not in report
+    sys.path.insert(0, str(ROOT / "scripts"))
+    os.environ["ORB_FORWARD_DIR"] = str(tmp_path / "orb")
+    try:
+        import importlib
+        import forward_orb
+        importlib.reload(forward_orb)
+        from orb import ORBConfig
+        day = abcd_day("2026-12-01")
+        ctx = forward_orb.context("NIFTY", day, ORBConfig())
+        assert ctx["atr"].notna().iloc[-1]  # the first forward day already has a daily ATR
+    finally:
+        del os.environ["ORB_FORWARD_DIR"]

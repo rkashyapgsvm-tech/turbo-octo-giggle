@@ -175,15 +175,18 @@ def cmd_run(args):
     print(report)
 
 
-def build_report(ledger: pd.DataFrame, sessions: dict, meta: dict) -> str:
+def build_report(ledger: pd.DataFrame, sessions: dict, meta: dict, title: str = "ABCD",
+                 config_path: str = "forward/config.json", fingerprint: str | None = None,
+                 code_files: str = "`abcd/strategy.py` or `abcd/config.py`") -> str:
     n_sess = max(sessions.values()) if sessions else 0
     ins = meta["in_sample"]
-    L = [f"# ABCD forward test: {' + '.join(meta['symbols'])}\n",
-         f"Frozen parameters from `forward/config.json`, applied to sessions from **{meta['start']}** on. "
+    fingerprint = fingerprint or code_fingerprint()
+    L = [f"# {title} forward test: {' + '.join(meta['symbols'])}\n",
+         f"Frozen parameters from `{config_path}`, applied to sessions from **{meta['start']}** on. "
          f"Backtest reference ({ins['period']}): {ins['trades']} trades, win rate {ins['win_rate']:.0%}, "
          f"avg {ins['avg_r']:+.3f}R per trade.\n"]
-    if code_fingerprint() != meta["code_fingerprint"]:
-        L.append("> **Warning:** `abcd/strategy.py` or `abcd/config.py` changed after the freeze. "
+    if fingerprint != meta["code_fingerprint"]:
+        L.append(f"> **Warning:** {code_files} changed after the freeze. "
                  "Results below use the current code with the frozen parameters, so they may not match what "
                  "the frozen strategy would have done.\n")
     L.append(f"Sessions evaluated: **{n_sess}** "

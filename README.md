@@ -2,8 +2,8 @@
 
 Two NSE intraday strategies on 5-minute candles, sharing one data loader and report:
 
-- **Confirmed ORB** (`orb/`, below): an opening range breakout that skips fakeouts.
-- **ABCD continuation** (`abcd/`): buys/sells the second leg of an impulse → pullback → resume move (liquid stocks; it lost on the NIFTY index). See [ABCD.md](ABCD.md); run with `python scripts/backtest_abcd.py data/X_5m.csv --compare`.
+- **Confirmed ORB** (`orb/`, below): an opening range breakout that skips fakeouts. NIFTY/SENSEX results and its forward test: [STRATEGY.md](STRATEGY.md) section 8, `forward_orb/REPORT.md`.
+- **ABCD continuation** (`abcd/`): buys/sells the second leg of an impulse → pullback → resume move See [ABCD.md](ABCD.md) (forward test: `forward/REPORT.md`); run with `python scripts/backtest_abcd.py data/X_5m.csv --compare`.
 
 ## Confirmed ORB
 

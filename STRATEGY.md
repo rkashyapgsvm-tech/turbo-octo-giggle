@@ -104,3 +104,37 @@ strategy accepts fewer trades and a worse entry price in exchange for a
 higher win rate and smaller losing streaks. Use `scripts/backtest.py
 --compare` to see the plain ORB and the confirmed ORB side by side on your
 own data before trusting any parameter.
+
+## 8. NIFTY and SENSEX results, and the forward test
+
+**Backtest (FYERS 5-minute, 1 Dec 2025 – 27 Nov 2026, 244 sessions), 0.03 % cost per side:**
+
+| Index | Version | Trades | Win rate | Avg R | Total R | Before costs |
+|---|---|---|---|---|---|---|
+| NIFTY | As is | 3 | 33% | −0.86 | −2.6R | +1.0R |
+| NIFTY | **Volume filter off** | 148 | 24% | −0.69 | **−101.7R** | +0.5R |
+| NIFTY | Plain ORB (no filters) | 243 | 18% | −0.80 | −195.3R | −20.9R |
+| SENSEX | As is | 38 | 21% | −1.07 | −40.5R | −4.9R |
+| SENSEX | **Volume filter off** | 150 | 18% | −1.24 | **−185.8R** | −32.6R |
+| SENSEX | Plain ORB (no filters) | 239 | 17% | −0.87 | −208.2R | −36.1R |
+
+FYERS reports volume for the indices, which switches the volume rule (2.3) on;
+it then rejects almost every NIFTY breakout. With it off, the strategy is
+roughly break-even before costs on NIFTY and loses on SENSEX. The median stop is
+about 0.12 % of the index, so the assumed cost is about 0.5R a trade. R is on
+index points; option P&L would differ.
+
+**Forward test.** The volume-filter-off version is frozen in
+`forward_orb/config.json` and runs on every NIFTY and SENSEX session from
+**30 Nov 2026** on. It uses the same candles as the ABCD forward test
+(`forward/candles/`), so one daily fetch feeds both. The day filter's daily ATR
+for the first sessions comes from `forward_orb/daily_seed.csv`: daily OHLC for
+the 20 sessions before the start.
+
+```bash
+python scripts/forward_abcd.py ingest --symbol NIFTY fyers.json  # add candles (shared)
+python scripts/forward_orb.py run                                # forward_orb/ledger.csv + REPORT.md
+```
+
+The report compares against the backtest above (298 trades, avg −0.965R) and
+stays "too early" until there are 100 trades.
