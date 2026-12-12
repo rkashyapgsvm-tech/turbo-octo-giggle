@@ -1,0 +1,36 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__Fyers_mcp__get_chart_data",
+      "Bash(python scripts/forward_abcd.py:*)",
+      "Bash(python scripts/forward_orb.py:*)",
+      "Bash(python scripts/backtest.py:*)",
+      "Bash(python scripts/backtest_abcd.py:*)",
+      "Bash(python -m pytest:*)",
+      "Bash(git status:*)",
+      "Bash(git log:*)",
+      "Bash(git diff:*)",
+      "Bash(git fetch:*)",
+      "Bash(git pull:*)",
+      "Bash(git checkout claude/sharp-bell-c1a27g)",
+      "Bash(git checkout forward/REPORT.md forward_orb/REPORT.md)",
+      "Bash(git add forward/ forward_orb/)",
+      "Bash(git commit:*)",
+      "Bash(git push -u origin claude/sharp-bell-c1a27g)",
+      "Bash(TZ=Asia/Kolkata date:*)"
+    ],
+    "deny": [
+      "mcp__Fyers_mcp__create_order",
+      "mcp__Fyers_mcp__create_multi_order",
+      "mcp__Fyers_mcp__modify_order",
+      "mcp__Fyers_mcp__modify_multi_order",
+      "mcp__Fyers_mcp__cancel_order",
+      "mcp__Fyers_mcp__exit_positions",
+      "mcp__Fyers_mcp__convert_position",
+      "mcp__Fyers_mcp__create_gtt_order",
+      "mcp__Fyers_mcp__modify_gtt_order",
+      "mcp__Fyers_mcp__cancel_gtt_order",
+      "mcp__Fyers_mcp__logout_user"
+    ]
+  }
+}
