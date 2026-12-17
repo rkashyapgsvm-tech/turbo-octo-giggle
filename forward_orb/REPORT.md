@@ -2,7 +2,7 @@
 
 Frozen parameters from `forward_orb/config.json`, applied to sessions from **2026-11-30** on. Backtest reference (2025-12-01 to 2026-11-27 (FYERS)): 298 trades, win rate 21%, avg -0.965R per trade.
 
-Sessions evaluated: **13** (NIFTY 13, SENSEX 13). Last updated 2026-12-16.
+Sessions evaluated: **14** (NIFTY 14, SENSEX 14). Last updated 2026-12-17.
 
 ## Results
 
