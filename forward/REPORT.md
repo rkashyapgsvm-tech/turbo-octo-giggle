@@ -2,7 +2,7 @@
 
 Frozen parameters from `forward/config.json`, applied to sessions from **2026-11-30** on. Backtest reference (2025-12-01 to 2026-11-27 (FYERS)): 263 trades, win rate 38%, avg -0.257R per trade.
 
-Sessions evaluated: **14** (NIFTY 14, SENSEX 14). Last updated 2026-12-17.
+Sessions evaluated: **15** (NIFTY 15, SENSEX 15). Last updated 2026-12-18.
 
 ## Results
 
