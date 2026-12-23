@@ -5,10 +5,13 @@ import sys
 from pathlib import Path
 
 import pandas as pd
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "forward_abcd.py"
 sys.path.insert(0, str(ROOT / "tests"))
+sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT))
 
 from test_abcd import PULL, QUIET, RESUME, RUN, UP, VOLS, make_day, path_bars  # noqa: E402
 
@@ -132,3 +135,37 @@ def test_orb_forward_uses_shared_candles_and_seeded_atr(tmp_path):
         assert ctx["atr"].notna().iloc[-1]  # the first forward day already has a daily ATR
     finally:
         del os.environ["ORB_FORWARD_DIR"]
+
+
+def test_abcd_pairs_same_signal_on_both_indices_into_one_trade():
+    import forward_abcd as fa
+    from abcd import summarize
+    led = pd.DataFrame([
+        {"symbol": "NIFTY", "date": "2026-12-01", "side": -1, "entry_time": "2026-12-01 11:00:00",
+         "exit_time": "2026-12-01 12:00:00", "reason": "stop", "r_multiple": -1.2},
+        {"symbol": "SENSEX", "date": "2026-12-01", "side": -1, "entry_time": "2026-12-01 11:10:00",
+         "exit_time": "2026-12-01 12:05:00", "reason": "target", "r_multiple": 2.0},
+        {"symbol": "SENSEX", "date": "2026-12-01", "side": -1, "entry_time": "2026-12-01 13:00:00",
+         "exit_time": "2026-12-01 13:30:00", "reason": "stop", "r_multiple": -1.0},   # too late to pair
+        {"symbol": "NIFTY", "date": "2026-12-02", "side": 1, "entry_time": "2026-12-02 10:00:00",
+         "exit_time": "2026-12-02 11:00:00", "reason": "time", "r_multiple": 0.5},
+        {"symbol": "SENSEX", "date": "2026-12-02", "side": -1, "entry_time": "2026-12-02 10:00:00",
+         "exit_time": "2026-12-02 11:00:00", "reason": "time", "r_multiple": 0.3},     # other side
+    ])
+    c = fa.combine_pairs(led)
+    assert list(c["legs"]) == [2, 1, 1, 1]
+    assert c["r_multiple"].iloc[0] == pytest.approx(0.4)
+    assert c["symbol"].iloc[0] == "NIFTY + SENSEX" and c["reason"].iloc[0] == "stop/target"
+
+
+def test_paired_backtest_reference_matches_backtest_trades():
+    import forward_abcd as fa
+    from abcd import summarize
+    data = ROOT / "data"
+    legs = pd.concat([pd.read_csv(data / f"{s}_fyers_abcd_trades.csv").assign(symbol=s) for s in ("NIFTY", "SENSEX")],
+                     ignore_index=True)
+    s = summarize(fa.combine_pairs(legs))
+    ref = fa.IN_SAMPLE_PAIRED
+    assert s["trades"] == ref["trades"] and s["win_rate"] == pytest.approx(ref["win_rate"], abs=5e-4)
+    assert s["avg_r"] == pytest.approx(ref["avg_r"], abs=5e-4)
+    assert s["max_drawdown_r"] == pytest.approx(ref["max_drawdown_r"], abs=5e-3)

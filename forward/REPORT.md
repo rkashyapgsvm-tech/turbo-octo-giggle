@@ -1,29 +1,33 @@
 # ABCD forward test: NIFTY + SENSEX
 
-Frozen parameters from `forward/config.json`, applied to sessions from **2026-11-30** on. Backtest reference (2025-12-01 to 2026-11-27 (FYERS)): 263 trades, win rate 38%, avg -0.257R per trade.
+Frozen parameters from `forward/config.json`, applied to sessions from **2026-11-30** on. Backtest reference (2025-12-01 to 2026-11-27 (FYERS)): 177 trades, win rate 39%, avg -0.248R per trade.
 
 Sessions evaluated: **18** (NIFTY 18, SENSEX 18). Last updated 2026-12-23.
+
+A NIFTY and a SENSEX trade on the same day and side, entered within 15 minutes of each other, count as **one trade** with the average of their R: the two indices move almost together, so it is one bet. The backtest column is counted the same way (263 index trades = 177 trades). Forward: 18 index trades = 11 trades.
 
 ## Results
 
 | | Forward | Backtest |
 |---|---|---|
-| Trades | 18 | 263 |
-| Win rate | 44.4% | 37.6% |
-| Avg R per trade | +0.129 | -0.257 |
-| 95% range for avg R | -0.410 to +0.668 | |
-| Total R | +2.33 | |
-| Profit factor | 1.33 | 0.61 |
-| Max drawdown | 3.32R | 73.7R |
-| Max losing streak | 3 | 12 |
+| Trades | 11 | 177 |
+| Win rate | 45.5% | 39.0% |
+| Avg R per trade | +0.065 | -0.248 |
+| 95% range for avg R | -0.598 to +0.729 | |
+| Total R | +0.72 | |
+| Profit factor | 1.17 | 0.62 |
+| Max drawdown | 2.21R | 50.28R |
+| Max losing streak | 2 | 8 |
 
 ## Verdict so far
 
-Too early: 18 of 100 trades. Don't change parameters or draw conclusions yet.
+Too early: 11 of 100 trades. Don't change parameters or draw conclusions yet.
 
-## By stock
+## By index
 
-| Stock | Trades | Win rate | Avg R | Total R |
+Each index's own trades, before pairing.
+
+| Index | Trades | Win rate | Avg R | Total R |
 |---|---|---|---|---|
 | NIFTY | 8 | 38% | +0.23 | +1.82 |
 | SENSEX | 10 | 50% | +0.05 | +0.51 |
@@ -32,22 +36,22 @@ Too early: 18 of 100 trades. Don't change parameters or draw conclusions yet.
 
 | Side | Trades | Total R |
 |---|---|---|
-| Short | 13 | -1.75 |
-| Long | 5 | +4.08 |
+| Short | 8 | -1.48 |
+| Long | 3 | +2.20 |
 
-Exits: time 7, breakeven 5, stop 3, target 3.
+Exits: time 4, breakeven 3, stop 2, target 2.
 
 ## Last 10 trades
 
-| Entry | Stock | Side | Entry px | Exit px | Exit | R |
-|---|---|---|---|---|---|---|
-| 2026-12-23 12:10 | SENSEX | S | 82504.61 | 82674.16 | stop | -1.29 |
-| 2026-12-23 12:10 | NIFTY | S | 25351.00 | 25407.55 | stop | -1.27 |
-| 2026-12-21 11:30 | SENSEX | S | 83234.08 | 83154.86 | time | +0.15 |
-| 2026-12-21 11:30 | NIFTY | S | 25590.80 | 25544.10 | time | +0.60 |
-| 2026-12-17 11:55 | SENSEX | L | 83421.38 | 83421.38 | breakeven | -0.26 |
-| 2026-12-17 11:55 | NIFTY | L | 25600.25 | 25600.25 | breakeven | -0.26 |
-| 2026-12-16 11:00 | SENSEX | S | 83921.64 | 83565.06 | time | +1.75 |
-| 2026-12-16 11:00 | NIFTY | S | 25773.80 | 25656.35 | time | +1.89 |
-| 2026-12-15 12:20 | SENSEX | L | 84468.08 | 84566.62 | target | +0.32 |
-| 2026-12-14 10:45 | NIFTY | S | 25894.75 | 25894.75 | breakeven | -0.26 |
+| Entry | Index | Side | Exit | R per index | R |
+|---|---|---|---|---|---|
+| 2026-12-23 12:10 | NIFTY + SENSEX | S | stop | -1.27 / -1.29 | -1.28 |
+| 2026-12-21 11:30 | NIFTY + SENSEX | S | time | +0.60 / +0.15 | +0.38 |
+| 2026-12-17 11:55 | NIFTY + SENSEX | L | breakeven | -0.26 / -0.26 | -0.26 |
+| 2026-12-16 11:00 | NIFTY + SENSEX | S | time | +1.89 / +1.75 | +1.82 |
+| 2026-12-15 12:20 | SENSEX | L | target | +0.32 | +0.32 |
+| 2026-12-14 10:45 | NIFTY | S | breakeven | -0.26 | -0.26 |
+| 2026-12-11 11:05 | NIFTY + SENSEX | L | target | +2.13 / +2.15 | +2.14 |
+| 2026-12-09 12:15 | NIFTY + SENSEX | S | breakeven | -0.31 / -0.29 | -0.30 |
+| 2026-12-08 13:20 | SENSEX | S | time | +0.37 | +0.37 |
+| 2026-12-03 13:20 | SENSEX | S | stop | -1.32 | -1.32 |

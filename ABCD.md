@@ -152,8 +152,12 @@ candles (`NSE:NIFTY50-INDEX`, `BSE:SENSEX-INDEX`). A scheduled task fetches each
 day's candles after the close and commits them with the results:
 
 - `forward/REPORT.md`: running results against the backtest above, with a
-  verdict that stays "too early" until there are 100 trades
-- `forward/ledger.csv`: every forward trade
+  verdict that stays "too early" until there are 100 trades. A NIFTY and a
+  SENSEX trade on the same day and side, entered within 15 minutes of each
+  other, count as one trade with the average of their R, because the two
+  indices move almost together (R correlation 0.94 in the backtest). Counted
+  that way the backtest is 177 trades, win rate 39%, avg −0.248R.
+- `forward/ledger.csv`: every forward trade, one row per index
 - `forward/candles/<SYMBOL>.csv`: the raw candles, so any result can be rebuilt
 
 ```bash
@@ -164,5 +168,5 @@ python scripts/forward_abcd.py run                               # rebuild ledge
 
 Pre-open candles (before 09:15) are dropped on ingest. The forward test always
 uses the frozen parameters, even if the defaults in `abcd/config.py` change; if
-the strategy code changes, the report shows a warning. At about 1 trade per
-index per day, 100 trades takes roughly 2–3 months.
+the strategy code changes, the report shows a warning. The backtest had about
+0.7 paired trades per session, so 100 trades takes roughly 5–6 months.

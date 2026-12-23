@@ -41,6 +41,14 @@ SYMBOLS = ["NIFTY", "SENSEX"]  # FYERS: NSE:NIFTY50-INDEX, BSE:SENSEX-INDEX
 # FYERS 5-minute data for both indices (ABCD.md section 8).
 IN_SAMPLE = {"period": "2025-12-01 to 2026-11-27 (FYERS)", "trades": 263, "win_rate": 0.376, "avg_r": -0.257,
              "profit_factor": 0.61, "max_drawdown_r": 73.7, "max_losing_streak": 12}
+# NIFTY and SENSEX move almost together (backtest R correlation 0.94 for paired
+# signals), so an ABCD signal on both, same day and side within PAIR_WINDOW_MIN
+# minutes, is one bet. The report counts it as one trade with the average R.
+PAIR_WINDOW_MIN = 15
+# The same backtest (data/NIFTY_fyers_abcd_trades.csv + SENSEX_...) counted that way:
+# 263 index trades are 177 bets (86 pairs, 91 single).
+IN_SAMPLE_PAIRED = {"period": "2025-12-01 to 2026-11-27 (FYERS)", "trades": 177, "win_rate": 0.390, "avg_r": -0.248,
+                    "profit_factor": 0.62, "max_drawdown_r": 50.28, "max_losing_streak": 8}
 SESSION_END = time(15, 30)  # candles at or after this (and before the open) are dropped
 MIN_TRADES_FOR_VERDICT = 100
 
@@ -170,16 +178,46 @@ def cmd_run(args):
         ledger = ledger.sort_values(["entry_time", "symbol"]).reset_index(drop=True)
     num = ledger.select_dtypes("number").columns
     ledger.assign(**{c: ledger[c].round(4) for c in num}).to_csv(FWD / "ledger.csv", index=False)
-    report = build_report(ledger, sessions, meta)
+    report = build_report(ledger, sessions, meta, pair_indices=True)
     (FWD / "REPORT.md").write_text(report)
     print(report)
 
 
+def combine_pairs(ledger: pd.DataFrame, window_min: int = PAIR_WINDOW_MIN) -> pd.DataFrame:
+    """One row per bet: a NIFTY and a SENSEX trade on the same day and side, entered within
+    window_min minutes of each other, become one trade with the average of their R."""
+    if ledger.empty:
+        return ledger.assign(legs=pd.Series(dtype=int))
+    t = ledger.assign(et_=pd.to_datetime(ledger["entry_time"])).sort_values(["et_", "symbol"])
+    used, rows = set(), []
+    recs = list(t.itertuples())
+    for i, a in enumerate(recs):
+        if a.Index in used:
+            continue
+        used.add(a.Index)
+        mate = next((b for b in recs[i + 1:] if b.Index not in used and b.symbol != a.symbol
+                     and b.date == a.date and b.side == a.side
+                     and (b.et_ - a.et_).total_seconds() <= window_min * 60), None)
+        legs = [a] if mate is None else [a, mate]
+        if mate is not None:
+            used.add(mate.Index)
+        reasons = sorted({x.reason for x in legs})
+        rows.append({"symbol": " + ".join(x.symbol for x in legs), "date": a.date, "side": a.side,
+                     "entry_time": a.entry_time, "exit_time": max(str(x.exit_time) for x in legs),
+                     "reason": "/".join(reasons), "legs": len(legs),
+                     "leg_r": " / ".join(f"{x.r_multiple:+.2f}" for x in legs),
+                     "r_multiple": sum(x.r_multiple for x in legs) / len(legs)})
+    return pd.DataFrame(rows)
+
+
 def build_report(ledger: pd.DataFrame, sessions: dict, meta: dict, title: str = "ABCD",
                  config_path: str = "forward/config.json", fingerprint: str | None = None,
-                 code_files: str = "`abcd/strategy.py` or `abcd/config.py`") -> str:
+                 code_files: str = "`abcd/strategy.py` or `abcd/config.py`", pair_indices: bool = False) -> str:
     n_sess = max(sessions.values()) if sessions else 0
+    legs = ledger
     ins = meta["in_sample"]
+    if pair_indices:
+        ledger, ins = combine_pairs(legs), {**ins, **IN_SAMPLE_PAIRED}
     fingerprint = fingerprint or code_fingerprint()
     L = [f"# {title} forward test: {' + '.join(meta['symbols'])}\n",
          f"Frozen parameters from `{config_path}`, applied to sessions from **{meta['start']}** on. "
@@ -191,6 +229,12 @@ def build_report(ledger: pd.DataFrame, sessions: dict, meta: dict, title: str = 
                  "the frozen strategy would have done.\n")
     L.append(f"Sessions evaluated: **{n_sess}** "
              f"({', '.join(f'{k} {v}' for k, v in sessions.items())}). Last updated {date.today().isoformat()}.\n")
+    if pair_indices:
+        L.append(f"A NIFTY and a SENSEX trade on the same day and side, entered within {PAIR_WINDOW_MIN} minutes "
+                 "of each other, count as **one trade** with the average of their R: the two indices move almost "
+                 "together, so it is one bet. The backtest column is counted the same way "
+                 f"({meta['in_sample']['trades']} index trades = {IN_SAMPLE_PAIRED['trades']} trades)."
+                 + (f" Forward: {len(legs)} index trades = {len(ledger)} trades.\n" if not legs.empty else "\n"))
     if ledger.empty:
         L.append("No trades yet.\n")
         return "\n".join(L)
@@ -225,9 +269,12 @@ def build_report(ledger: pd.DataFrame, sessions: dict, meta: dict, title: str = 
     else:
         L.append("Worse than the backtest, and not clearly different from zero.\n")
 
-    by = ledger.groupby("symbol")["r_multiple"].agg(trades="count", total_r="sum", avg_r="mean")
-    by["win_rate"] = ledger.groupby("symbol")["r_multiple"].apply(lambda x: (x > 0).mean())
-    L += ["## By stock\n", "| Stock | Trades | Win rate | Avg R | Total R |", "|---|---|---|---|---|"]
+    by = legs.groupby("symbol")["r_multiple"].agg(trades="count", total_r="sum", avg_r="mean")
+    by["win_rate"] = legs.groupby("symbol")["r_multiple"].apply(lambda x: (x > 0).mean())
+    L += ["## By index\n" if pair_indices else "## By stock\n"]
+    if pair_indices:
+        L.append("Each index's own trades, before pairing.\n")
+    L += [f"| {'Index' if pair_indices else 'Stock'} | Trades | Win rate | Avg R | Total R |", "|---|---|---|---|---|"]
     for sym, row in by.iterrows():
         L.append(f"| {sym} | {int(row.trades)} | {row.win_rate:.0%} | {row.avg_r:+.2f} | {row.total_r:+.2f} |")
     side = ledger.groupby("side")["r_multiple"].agg(["count", "sum"])
@@ -235,7 +282,14 @@ def build_report(ledger: pd.DataFrame, sessions: dict, meta: dict, title: str = 
     for k, row in side.iterrows():
         L.append(f"| {'Long' if k == 1 else 'Short'} | {int(row['count'])} | {row['sum']:+.2f} |")
     L += ["", f"Exits: {', '.join(f'{k} {v}' for k, v in s['exits'].items())}.", "",
-          "## Last 10 trades\n", "| Entry | Stock | Side | Entry px | Exit px | Exit | R |", "|---|---|---|---|---|---|---|"]
+          "## Last 10 trades\n"]
+    if pair_indices:
+        L += ["| Entry | Index | Side | Exit | R per index | R |", "|---|---|---|---|---|---|"]
+        for _, t in ledger.tail(10).iloc[::-1].iterrows():
+            L.append(f"| {pd.Timestamp(t.entry_time):%Y-%m-%d %H:%M} | {t.symbol} | {'L' if t.side == 1 else 'S'} | "
+                     f"{t.reason} | {t.leg_r} | {t.r_multiple:+.2f} |")
+        return "\n".join(L) + "\n"
+    L += ["| Entry | Stock | Side | Entry px | Exit px | Exit | R |", "|---|---|---|---|---|---|---|"]
     for _, t in ledger.tail(10).iloc[::-1].iterrows():
         L.append(f"| {pd.Timestamp(t.entry_time):%Y-%m-%d %H:%M} | {t.symbol} | {'L' if t.side == 1 else 'S'} | "
                  f"{t.entry:.2f} | {t.exit:.2f} | {t.reason} | {t.r_multiple:+.2f} |")
