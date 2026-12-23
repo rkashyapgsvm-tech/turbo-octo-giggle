@@ -4,6 +4,7 @@
       "mcp__Fyers_mcp__get_chart_data",
       "Bash(python scripts/forward_abcd.py:*)",
       "Bash(python scripts/forward_orb.py:*)",
+      "Bash(python scripts/save_fyers.py:*)",
       "Bash(python scripts/backtest.py:*)",
       "Bash(python scripts/backtest_abcd.py:*)",
       "Bash(python -m pytest:*)",
@@ -17,7 +18,10 @@
       "Bash(git add forward/ forward_orb/)",
       "Bash(git commit:*)",
       "Bash(git push -u origin claude/sharp-bell-c1a27g)",
-      "Bash(TZ=Asia/Kolkata date:*)"
+      "Bash(TZ=Asia/Kolkata date:*)",
+      "Bash(git checkout -q claude/sharp-bell-c1a27g)",
+      "Bash(git push -q -u origin claude/sharp-bell-c1a27g)",
+      "Bash(git add forward/ forward_orb/ scripts/ tests/ .claude/settings.json)"
     ],
     "deny": [
       "mcp__Fyers_mcp__create_order",
